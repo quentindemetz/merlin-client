@@ -229,7 +229,8 @@ public final class Backend: SyncBackend, @unchecked Sendable {
     let (res, data) = try perform(req, cancel: nil)
 
     if res.statusCode == 401, token != nil, !retried {
-      try lock.withLock { try refresh() }
+      // Requests in flight together all get the 401: only the first refreshes.
+      try lock.withLock { if tokens?.str("access_token") == token { try refresh() } }
       return try api(verb, path, body, setting: setting, retried: true)
     }
     guard (200..<300).contains(res.statusCode) else {

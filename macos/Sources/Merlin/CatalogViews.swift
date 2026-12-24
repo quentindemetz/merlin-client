@@ -396,7 +396,11 @@ struct PurchasesView: View {
                 (try backend.ownedPacks(), (try? backend.magazinePurchases()) ?? [])
               }) { owned, _ in
         let packs = CatalogSection.unique(owned.0.compactMap { p in
-          p.id("id").map { CatalogItem(kind: .ownedPack, itemID: $0, title: p.text("title") ?? "Pack", subtitle: nil, imageURL: CatalogFormat.imageURL(p)) }
+          p.id("id").map { id in
+            let count = app.packEpisodes[id]?.count ?? 0
+            return CatalogItem(kind: .ownedPack, itemID: id, title: p.text("title") ?? "Pack", subtitle: count > 0 ? "\(count) ép." : nil,
+                               imageURL: CatalogFormat.imageURL(p), episodeCount: count)
+          }
         })
         let magazines = MagazinePurchases.magazines(owned.1).map {
           CatalogItem(kind: .magazine, itemID: $0.name, title: $0.name, subtitle: "\($0.episodes) ép.", imageURL: nil)
@@ -408,6 +412,7 @@ struct PurchasesView: View {
                                  description: Text("Packs bought on the Hello Merlin store and your magazine subscriptions show up here."))
         } else {
           ItemList(sections: sections)
+            .task(id: packs.map(\.itemID)) { await app.loadPackEpisodes(packs.map(\.itemID)) }
         }
       }
       .navigationTitle("My Purchases")
@@ -435,6 +440,7 @@ struct OwnedPackView: View {
         DetailHeader(title: name, imageURL: CatalogFormat.imageURL(pack), symbol: "bag",
                      lines: [meta].filter { !$0.isEmpty }, description: pack.text("description"))
       }
+      .onAppear { app.learnPack(id, contents: contents) }
       .toolbar {
         ToolbarItem {
           if !episodes.isEmpty && missing.isEmpty {

@@ -64,6 +64,9 @@ final class AppModel {
   private(set) var inLibrary: Set<String> = []
   /// Merlin collection id -> episodes of it in the library.
   private(set) var collectionsInLibrary: [String: Int] = [:]
+  /// The episode ids of each owned pack: Merlin's pack list doesn't carry
+  /// them, so they're fetched (users/pack/{id}) when the purchases show.
+  private(set) var packEpisodes: [String: [String]] = [:]
   @ObservationIgnored private(set) var tasks: LibraryTasks!
   @ObservationIgnored private(set) var backup: BackupModel!
   let player = Player()
@@ -190,6 +193,7 @@ final class AppModel {
     catalogPath = []
     searchPath = []
     purchasesPath = []
+    packEpisodes = [:]
   }
 
   func loadSpeakers() async {
@@ -209,6 +213,7 @@ final class AppModel {
     catalogPath = []
     searchPath = []
     purchasesPath = []
+    packEpisodes = [:]
     contentVersion += 1
   }
 
@@ -261,9 +266,39 @@ final class AppModel {
       let n = collectionsInLibrary[item.itemID] ?? 0
       if n == 0 { return .none }
       return item.episodeCount > 0 && n >= item.episodeCount ? .downloaded : .partial(n)
+    case .ownedPack:
+      guard let episodes = packEpisodes[item.itemID], !episodes.isEmpty else { return .none }
+      if episodes.contains(where: tasks.catalogIDs.contains) { return .downloading }
+      let n = episodes.filter(inLibrary.contains).count
+      if n == 0 { return .none }
+      return n >= episodes.count ? .downloaded : .partial(n)
     default:
       return .none
     }
+  }
+
+  func learnPack(_ id: String, contents: [JSONObject]) {
+    let ids = contents.compactMap { $0.id("id") }
+    if packEpisodes[id] != ids { packEpisodes[id] = ids }
+  }
+
+  /// Fetches the episodes of the packs not known yet, a few at a time. A
+  /// pack that fails to load just shows no indicator.
+  func loadPackEpisodes(_ ids: [String]) async {
+    let todo = ids.filter { packEpisodes[$0] == nil }
+    guard !todo.isEmpty else { return }
+    let backend = backend
+    let found = await Task.detached { () -> [String: [String]] in
+      let lock = NSLock()
+      var out: [String: [String]] = [:]
+      DispatchQueue.concurrentPerform(iterations: todo.count) { i in
+        guard let pack = try? backend.ownedPack(todo[i]) else { return }
+        let episodes = pack.objs("contents").compactMap { $0.id("id") }
+        lock.withLock { out[todo[i]] = episodes }
+      }
+      return out
+    }.value
+    packEpisodes.merge(found) { _, new in new }
   }
 
   /// Runs a quick library change; errors go to the status bar.
