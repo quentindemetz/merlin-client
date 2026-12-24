@@ -402,8 +402,10 @@ struct PurchasesView: View {
                                imageURL: CatalogFormat.imageURL(p), episodeCount: count)
           }
         })
-        let magazines = MagazinePurchases.magazines(owned.1).map {
-          CatalogItem(kind: .magazine, itemID: $0.name, title: $0.name, subtitle: "\($0.episodes) ép.", imageURL: nil)
+        let byMagazine = MagazinePurchases.magazines(owned.1)
+        let magazines = byMagazine.map {
+          CatalogItem(kind: .magazine, itemID: $0.name, title: $0.name, subtitle: "\($0.episodes.count) ép.", imageURL: nil,
+                      episodeCount: $0.episodes.count)
         }
         let sections = [CatalogSection(id: 0, title: "Packs (\(packs.count))", items: packs),
                         CatalogSection(id: 1, title: "Magazines", items: magazines)].filter { !$0.items.isEmpty }
@@ -413,6 +415,7 @@ struct PurchasesView: View {
         } else {
           ItemList(sections: sections)
             .task(id: packs.map(\.itemID)) { await app.loadPackEpisodes(packs.map(\.itemID)) }
+            .task(id: byMagazine.flatMap { [$0.name] + $0.episodes.flatMap { $0 } }) { app.learnMagazines(byMagazine) }
         }
       }
       .navigationTitle("My Purchases")

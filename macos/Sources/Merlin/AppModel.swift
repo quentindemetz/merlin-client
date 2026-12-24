@@ -67,6 +67,8 @@ final class AppModel {
   /// The episode ids of each owned pack: Merlin's pack list doesn't carry
   /// them, so they're fetched (users/pack/{id}) when the purchases show.
   private(set) var packEpisodes: [String: [String]] = [:]
+  /// Each subscribed magazine's episodes, as the ids of their copies.
+  private(set) var magazineEpisodes: [String: [[String]]] = [:]
   @ObservationIgnored private(set) var tasks: LibraryTasks!
   @ObservationIgnored private(set) var backup: BackupModel!
   let player = Player()
@@ -194,6 +196,7 @@ final class AppModel {
     searchPath = []
     purchasesPath = []
     packEpisodes = [:]
+    magazineEpisodes = [:]
   }
 
   func loadSpeakers() async {
@@ -214,6 +217,7 @@ final class AppModel {
     searchPath = []
     purchasesPath = []
     packEpisodes = [:]
+    magazineEpisodes = [:]
     contentVersion += 1
   }
 
@@ -272,9 +276,21 @@ final class AppModel {
       let n = episodes.filter(inLibrary.contains).count
       if n == 0 { return .none }
       return n >= episodes.count ? .downloaded : .partial(n)
+    case .magazine:
+      // An episode Merlin lists twice is downloaded when either copy is.
+      guard let episodes = magazineEpisodes[item.itemID], !episodes.isEmpty else { return .none }
+      if episodes.contains(where: { $0.contains(where: tasks.catalogIDs.contains) }) { return .downloading }
+      let n = episodes.filter { $0.contains(where: inLibrary.contains) }.count
+      if n == 0 { return .none }
+      return n >= episodes.count ? .downloaded : .partial(n)
     default:
       return .none
     }
+  }
+
+  func learnMagazines(_ magazines: [(name: String, episodes: [[String]])]) {
+    let new = Dictionary(magazines.map { ($0.name, $0.episodes) }, uniquingKeysWith: { a, _ in a })
+    if magazineEpisodes != new { magazineEpisodes = new }
   }
 
   func learnPack(_ id: String, contents: [JSONObject]) {

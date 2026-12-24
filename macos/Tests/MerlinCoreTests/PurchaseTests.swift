@@ -204,7 +204,8 @@ final class StubPurchases: PurchaseSource {
   @Test func magazinesCountEachStoryOnce() {
     let m = MagazinePurchases.magazines(Self.items)
     #expect(m.map(\.name) == ["Les Belles histoires", "Mes premiers J'aime Lire"])
-    #expect(m.map(\.episodes) == [2, 2], "the copy listed twice counts once")
+    #expect(m.map(\.episodes.count) == [2, 2], "the copy listed twice counts once")
+    #expect(m[0].episodes == [["x0", "x1"], ["y"]])
   }
 
   @Test func duplicatesAreLeftToPickAndOrderIsKept() {

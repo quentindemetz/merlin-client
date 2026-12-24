@@ -17,37 +17,40 @@ public struct MagazineEpisode: Equatable, Sendable {
 }
 
 public enum MagazinePurchases {
-  /// The magazines, in Merlin's order, with their number of episodes.
-  public static func magazines(_ items: [JSONObject]) -> [(name: String, episodes: Int)] {
+  /// The magazines, in Merlin's order, each with its episodes as the ids
+  /// of their copies (Merlin lists some episodes twice in an issue).
+  public static func magazines(_ items: [JSONObject]) -> [(name: String, episodes: [[String]])] {
     var order: [String] = []
-    var counts: [String: Int] = [:]
+    var episodes: [String: [[String]]] = [:]
     for item in items {
       let name = item.text("magazine") ?? "Magazine"
-      if counts[name] == nil { order.append(name) }
-      counts[name, default: 0] += Set(item.objs("contentList").compactMap { $0.text("title") ?? $0.id("id") }).count
+      if episodes[name] == nil { order.append(name) }
+      episodes[name, default: []] += stories(item).map(\.ids)
     }
-    return order.map { ($0, counts[$0] ?? 0) }
+    return order.map { ($0, episodes[$0] ?? []) }
   }
 
   /// One magazine's episodes, issue by issue as Merlin lists them (newest
-  /// first). Merlin lists some episodes twice in an issue (same title, same
-  /// audio; one copy isn't downloadable): `pick` chooses among such copies.
+  /// first). Of an episode listed twice (same title, same audio; one copy
+  /// isn't downloadable), `pick` chooses the copy.
   public static func episodes(_ items: [JSONObject], magazine: String, pick: ([String]) -> String) -> [MagazineEpisode] {
-    var out: [MagazineEpisode] = []
-    for item in items where (item.text("magazine") ?? "Magazine") == magazine {
-      var titles: [String] = []
-      var copies: [String: [String]] = [:]
-      for c in item.objs("contentList") {
-        guard let id = c.id("id") else { continue }
-        let title = c.text("title") ?? "Épisode"
-        if copies[title] == nil { titles.append(title) }
-        copies[title, default: []].append(id)
-      }
-      for title in titles {
-        let ids = copies[title]!
-        out.append(MagazineEpisode(id: ids.count == 1 ? ids[0] : pick(ids), title: title, magazine: magazine, number: item.int("numero")))
+    items.filter { ($0.text("magazine") ?? "Magazine") == magazine }.flatMap { item in
+      stories(item).map { s in
+        MagazineEpisode(id: s.ids.count == 1 ? s.ids[0] : pick(s.ids), title: s.title, magazine: magazine, number: item.int("numero"))
       }
     }
-    return out
+  }
+
+  /// An issue's stories in order, each with the ids of its copies.
+  private static func stories(_ issue: JSONObject) -> [(title: String, ids: [String])] {
+    var titles: [String] = []
+    var copies: [String: [String]] = [:]
+    for c in issue.objs("contentList") {
+      guard let id = c.id("id") else { continue }
+      let title = c.text("title") ?? "Épisode"
+      if copies[title] == nil { titles.append(title) }
+      copies[title, default: []].append(id)
+    }
+    return titles.map { ($0, copies[$0]!) }
   }
 }
