@@ -30,8 +30,12 @@ public enum CatalogFormat {
   /// Protected audio: secure.bayard.io sits behind CloudFront signed
   /// links, and the catalog hands out the bare link, which answers 403.
   /// (Badaboum-style paid audio on the public S3 bucket downloads fine.)
+  /// Newer episodes come with a placeholder instead of a link
+  /// ("audio_url": "USE_FILENAME", the file only named in "filename", which
+  /// the public bucket refuses): their link too is only in a sync plan.
   public static func isLocked(_ c: JSONObject) -> Bool {
-    guard let s = c.str("audio_url"), let u = URL(string: Backend.lenientURL(s)) else { return false }
+    guard let s = c.str("audio_url"), !s.isEmpty else { return false }
+    guard let u = URL(string: Backend.lenientURL(s)), let scheme = u.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return true }
     return u.host?.lowercased() == "secure.bayard.io" && !(u.query ?? "").contains("Key-Pair-Id")
   }
 

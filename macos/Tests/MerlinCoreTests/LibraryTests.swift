@@ -219,6 +219,8 @@ final class StubCatalog: CatalogSource {
     #expect(!CatalogFormat.isLocked(["audio_url": Self.locked + "?Expires=1&Signature=x&Key-Pair-Id=K"]), "a signed link works")
     #expect(!CatalogFormat.isLocked(["audio_url": "https://bayard-static.s3.eu-west-1.amazonaws.com/a.mp3"]))
     #expect(!CatalogFormat.isLocked([:]))
+    #expect(CatalogFormat.isLocked(["audio_url": "USE_FILENAME", "filename": "2025-11-17/x-ep-1.mp3"]), "a placeholder has no public link")
+    #expect(!CatalogFormat.isLocked(["audio_url": ""]))
   }
 
   @Test func lockedEpisodesAreSkippedWithoutDownloading() throws {
