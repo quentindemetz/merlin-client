@@ -189,3 +189,30 @@ final class StubPurchases: PurchaseSource {
     #expect(m.marks["bleue"] == waiting)
   }
 }
+
+@Suite struct MagazinePurchasesTests {
+  static let items: [JSONObject] = [
+    ["id": "BHIN0648", "numero": 648, "magazine": "Les Belles histoires", "contentList": [
+      ["id": "x0", "title": "Le Père Noël - n° 648"], ["id": "x1", "title": "Le Père Noël - n° 648"],
+    ]],
+    ["id": "MPRN0293", "numero": 293, "magazine": "Mes premiers J'aime Lire", "contentList": [
+      ["id": "a", "title": "Coiffures - n° 293"], ["id": "b", "title": "Abi - n° 293"],
+    ]],
+    ["id": "BHIN0647", "numero": 647, "magazine": "Les Belles histoires", "contentList": [["id": "y", "title": "Brigands - n° 647"]]],
+  ]
+
+  @Test func magazinesCountEachStoryOnce() {
+    let m = MagazinePurchases.magazines(Self.items)
+    #expect(m.map(\.name) == ["Les Belles histoires", "Mes premiers J'aime Lire"])
+    #expect(m.map(\.episodes) == [2, 2], "the copy listed twice counts once")
+  }
+
+  @Test func duplicatesAreLeftToPickAndOrderIsKept() {
+    var asked: [[String]] = []
+    let e = MagazinePurchases.episodes(Self.items, magazine: "Les Belles histoires") { ids in asked.append(ids); return ids[1] }
+    #expect(e.map(\.id) == ["x1", "y"])
+    #expect(e.map(\.number) == [648, 647])
+    #expect(asked == [["x0", "x1"]], "pick is only asked about copies")
+    #expect(MagazinePurchases.episodes(Self.items, magazine: "Mes premiers J'aime Lire") { $0[0] }.map(\.id) == ["a", "b"])
+  }
+}

@@ -163,6 +163,9 @@ public final class Backend: SyncBackend, @unchecked Sendable {
   public func ownedPacks() throws -> [JSONObject] { try object("users/pack/all").objs("packs") }
   /// An owned pack with its episodes ("contents", full content objects).
   public func ownedPack(_ id: String) throws -> JSONObject { try object("users/pack/\(seg(id))") }
+  /// Magazine issues of the account's Bayard subscriptions:
+  /// [{id, numero, magazine, contentList: [{id, title}]}], newest first.
+  public func magazinePurchases() throws -> [JSONObject] { try object("users/bayard/purchased_items").objs("purchased_items") }
 
   /// What is (or will be) on the selected speaker: a tree of folders/contents.
   public func speakerLibrary() throws -> JSONObject { try object("catalogs") }

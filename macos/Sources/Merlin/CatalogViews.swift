@@ -22,6 +22,7 @@ func destination(_ route: CatalogRoute) -> some View {
     case .content(let id): ContentDetailView(id: id)
     case .pack(let id, let title): PackView(id: id, title: title)
     case .ownedPack(let id, let title): OwnedPackView(id: id, title: title)
+    case .magazine(let name): MagazineView(name: name)
     }
   }
 }
@@ -390,15 +391,23 @@ struct PurchasesView: View {
     @Bindable var app = app
     NavigationStack(path: $app.purchasesPath) {
       Loading(key: [app.settingID ?? "", String(app.contentVersion)], "Loading your purchases…",
-              load: { [backend = app.backend] in try backend.ownedPacks() }) { packs, _ in
-        let items = CatalogSection.unique(packs.compactMap { p in
+              load: { [backend = app.backend] in
+                // No subscription (or a failure there) shouldn't hide the packs.
+                (try backend.ownedPacks(), (try? backend.magazinePurchases()) ?? [])
+              }) { owned, _ in
+        let packs = CatalogSection.unique(owned.0.compactMap { p in
           p.id("id").map { CatalogItem(kind: .ownedPack, itemID: $0, title: p.text("title") ?? "Pack", subtitle: nil, imageURL: CatalogFormat.imageURL(p)) }
         })
-        if items.isEmpty {
+        let magazines = MagazinePurchases.magazines(owned.1).map {
+          CatalogItem(kind: .magazine, itemID: $0.name, title: $0.name, subtitle: "\($0.episodes) ép.", imageURL: nil)
+        }
+        let sections = [CatalogSection(id: 0, title: "Packs (\(packs.count))", items: packs),
+                        CatalogSection(id: 1, title: "Magazines", items: magazines)].filter { !$0.items.isEmpty }
+        if sections.isEmpty {
           ContentUnavailableView("No purchases", systemImage: "bag",
-                                 description: Text("Packs bought on the Hello Merlin store show up here."))
+                                 description: Text("Packs bought on the Hello Merlin store and your magazine subscriptions show up here."))
         } else {
-          ItemList(sections: [CatalogSection(id: 0, title: "\(items.count) pack(s)", items: items)])
+          ItemList(sections: sections)
         }
       }
       .navigationTitle("My Purchases")
@@ -448,5 +457,53 @@ struct OwnedPackView: View {
       .navigationTitle(name)
     }
     .navigationTitle(title ?? "Pack")
+  }
+}
+
+/// The episodes of a magazine's issues, newest first.
+struct MagazineView: View {
+  let name: String
+  @Environment(AppModel.self) private var app
+
+  var body: some View {
+    Loading(key: [name, String(app.contentVersion)], "Loading issues…",
+            load: { [backend = app.backend, have = app.inLibrary] in
+              let items = try backend.magazinePurchases()
+              // Of an episode listed twice: the copy already downloaded, else the downloadable one.
+              return MagazinePurchases.episodes(items, magazine: name) { ids in
+                ids.first(where: have.contains)
+                  ?? ids.first(where: { (try? backend.content($0))?.flag("downloadable") == true })
+                  ?? ids[0]
+              }
+            }) { episodes, _ in
+      let items = CatalogSection.unique(episodes.map {
+        CatalogItem(kind: .content, itemID: $0.id, title: $0.title, subtitle: nil, imageURL: nil)
+      })
+      let missing = items.filter { !app.inLibrary.contains($0.itemID) }
+      ItemList(sections: [CatalogSection(id: 0, title: items.isEmpty ? "No issue" : "\(items.count) episode(s)", items: items)]) {
+        DetailHeader(title: name, imageURL: nil, symbol: "newspaper",
+                     lines: ["Issues of your subscription. Merlin hands out their audio through a speaker's sync."], description: nil)
+      }
+      .toolbar {
+        ToolbarItem {
+          if !items.isEmpty && missing.isEmpty {
+            Label("All Episodes Downloaded", systemImage: "checkmark.circle.fill")
+              .foregroundStyle(.green)
+              .help("Every episode of these issues is in your library")
+          } else {
+            Button {
+              app.download(contents: missing.map { ($0.itemID, $0.title, $0.size) })
+            } label: {
+              Label(missing.count < items.count ? "Download \(missing.count) Remaining Episode(s)" : "Download All Episodes",
+                    systemImage: "arrow.down.square")
+            }
+            .help("Download the episodes that aren't in your library yet")
+            .disabled(items.isEmpty || missing.allSatisfy { app.tasks.catalogIDs.contains($0.itemID) })
+          }
+        }
+      }
+      .navigationTitle(name)
+    }
+    .navigationTitle(name)
   }
 }
