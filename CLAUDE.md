@@ -1,6 +1,9 @@
 # Git
 
 Commit directly on the main branch, `main`. Don't create feature branches.
+Always push commits upstream (`git push origin main`) right after committing.
+GitHub Actions runs the tests on every push (.github/workflows/tests.yml):
+check that the run passes.
 
 # Build
 
