@@ -63,6 +63,9 @@ final class LibraryTasks {
   /// The current job's bytes so far, and how many it expects.
   private(set) var currentReceived: Int64 = 0
   private(set) var currentExpected: Int64 = 0
+  /// Catalog downloads done that moved bytes, and those bytes.
+  private(set) var sizedDone = 0
+  private(set) var sizedBytesDone: Int64 = 0
   @ObservationIgnored private var started = Date()
 
   @ObservationIgnored private weak var app: AppModel?
@@ -78,7 +81,21 @@ final class LibraryTasks {
   var isImporting: Bool { (current?.isImport ?? false) || (current == nil && pending.first?.isImport == true) }
 
   var bytesReceived: Int64 { bytesDone + currentReceived }
-  var bytesTotal: Int64 { bytesDone + max(currentExpected, currentReceived) + pending.reduce(0) { $0 + $1.expected } }
+  var bytesTotal: Int64 {
+    let guess = typicalDownload
+    let current = currentExpected > 0 || current?.catalogID == nil ? max(currentExpected, currentReceived) : max(guess, currentReceived)
+    return bytesDone + current + pending.reduce(0) { $0 + ($1.expected > 0 || $1.catalogID == nil ? $1.expected : guess) }
+  }
+
+  /// What a catalog download of unknown size (magazine issues: their list
+  /// has no sizes) counts for until it starts: the average of the sizes
+  /// known so far, done or queued. Without it the total ignores them and
+  /// the bar reaches 100 % with episodes still waiting.
+  private var typicalDownload: Int64 {
+    let queued = pending.filter { $0.expected > 0 && $0.catalogID != nil }
+    let n = sizedDone + queued.count
+    return n > 0 ? (sizedBytesDone + queued.reduce(0) { $0 + $1.expected }) / Int64(n) : 0
+  }
   /// Overall progress by bytes; nil while no size is known.
   var fraction: Double? {
     bytesTotal > 0 ? min(1, Double(bytesReceived) / Double(bytesTotal)) : nil
@@ -95,8 +112,37 @@ final class LibraryTasks {
   func add(_ jobs: [Job]) {
     guard !jobs.isEmpty else { return }
     let queued = catalogIDs
-    pending += jobs.filter { $0.catalogID == nil || !queued.contains($0.catalogID!) }
+    let new = jobs.filter { $0.catalogID == nil || !queued.contains($0.catalogID!) }
+    pending += new
     if !running { run() }
+    learnSizes(new)
+  }
+
+  /// Asks Merlin for the size of episodes queued without one (magazine
+  /// issues: their list has none), so the total is exact. Until an answer
+  /// comes (or if it doesn't), the job counts as a typical download.
+  private func learnSizes(_ jobs: [Job]) {
+    let ids = jobs.compactMap { job -> String? in
+      if case .content(let id, _) = job.work, job.expected == 0 { return id }
+      return nil
+    }
+    guard !ids.isEmpty, let backend = app?.backend else { return }
+    Task {
+      let sizes = await Task.detached { () -> [String: Int64] in
+        let lock = NSLock()
+        var out: [String: Int64] = [:]
+        DispatchQueue.concurrentPerform(iterations: ids.count) { i in
+          guard let c = try? backend.content(ids[i]) else { return }
+          let size = CatalogImporter.size(c)
+          if size > 0 { lock.withLock { out[ids[i]] = size } }
+        }
+        return out
+      }.value
+      for i in pending.indices where pending[i].expected == 0 {
+        if let id = pending[i].catalogID, let size = sizes[id] { pending[i].expected = size }
+      }
+      if let id = current?.catalogID, let size = sizes[id], currentExpected == 0 { currentExpected = size }
+    }
   }
 
   func cancelAll() {
@@ -130,7 +176,12 @@ final class LibraryTasks {
                                       self.currentExpected = max(self.currentExpected, end)
                                     } }) }
         }.value
-        bytesDone += max(currentExpected, currentReceived)
+        let moved = max(currentExpected, currentReceived)
+        bytesDone += moved
+        if job.catalogID != nil, currentReceived > 0 {
+          sizedDone += 1
+          sizedBytesDone += moved
+        }
         currentReceived = 0
         currentExpected = 0
         current = nil
@@ -220,6 +271,8 @@ final class LibraryTasks {
     }
     finished = 0
     bytesDone = 0
+    sizedDone = 0
+    sizedBytesDone = 0
     added = 0
     transcoded = 0
     failures = []
