@@ -37,7 +37,7 @@ import Testing
   }
 }
 
-@Suite(.serialized) final class SpeakerTests {
+@Suite final class SpeakerTests {
   let fake = FakeSpeaker()
   deinit { fake.stop() }
 
@@ -288,7 +288,7 @@ struct ShellLauncher: PrivilegedLauncher {
 
 /// Runs the real helper script against a fake pfctl that logs its arguments,
 /// so no real firewall is touched.
-@Suite(.serialized) final class IsolationTests {
+@Suite final class IsolationTests {
   let dir = tempDir()
   var log: URL { dir.appendingPathComponent("pfctl.log") }
   var pfctl: URL { dir.appendingPathComponent("pfctl") }

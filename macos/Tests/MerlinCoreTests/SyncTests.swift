@@ -110,7 +110,7 @@ func tempDir() -> URL {
 
 let playlist = #"[{"uuid":"u1","title":"Contes","child":[{"uuid":"a1","title":"Le loup"}]}]"#
 
-@Suite(.serialized)
+@Suite
 final class SyncTests {
   let fake = FakeSpeaker()
   let dir = tempDir()
@@ -119,8 +119,9 @@ final class SyncTests {
   let backend: StubBackend
 
   init() {
-    var g = SystemRandomNumberGenerator()
-    audio = Data((0..<250_000).map { _ in UInt8.random(in: 0...255, using: &g) })
+    var bytes = Data(count: 250_000) // one call: byte by byte is slow in debug builds
+    bytes.withUnsafeMutableBytes { arc4random_buf($0.baseAddress, $0.count) }
+    audio = bytes
     let plan: JSONObject = [
       "id": "syn-42",
       "fileList": [
