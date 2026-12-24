@@ -130,15 +130,15 @@ struct RootView: View {
   @Environment(AppModel.self) private var app
 
   var body: some View {
-    MainView()
-      .safeAreaInset(edge: .bottom, spacing: 0) {
-        VStack(spacing: 0) {
-          PlayerBar()
-          TasksBar()
-          BackupBar()
-          StatusBar()
-        }
-      }
+    // Stacked below, not a safe-area inset: the split view's lists don't
+    // honour an inset, so they'd scroll under the bars and hide their end.
+    VStack(spacing: 0) {
+      MainView()
+      PlayerBar()
+      TasksBar()
+      BackupBar()
+      StatusBar()
+    }
   }
 }
 
