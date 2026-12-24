@@ -16,5 +16,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Swift version
         run: swift --version
+      # The app converts audio with ffmpeg (Homebrew on users' Macs too).
+      - name: Install ffmpeg
+        run: brew install ffmpeg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
       - name: Run the tests
         run: macos/test.sh
