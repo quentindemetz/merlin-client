@@ -10,6 +10,8 @@ enum CatalogRoute: Hashable {
   case collection(id: String)
   case content(id: String)
   case pack(id: String, title: String?)
+  /// A pack the account owns: its episodes, downloadable.
+  case ownedPack(id: String, title: String?)
 
   /// Pushes route, or goes back to it if it's already in the stack (an
   /// episode's "Open collection" when you came from that collection): a
@@ -25,7 +27,7 @@ enum CatalogRoute: Hashable {
   /// Same page (titles aside).
   func matches(_ other: CatalogRoute) -> Bool {
     switch (self, other) {
-    case let (.page(a, _), .page(b, _)), let (.taxon(a, _), .taxon(b, _)), let (.pack(a, _), .pack(b, _)): return a == b
+    case let (.page(a, _), .page(b, _)), let (.taxon(a, _), .taxon(b, _)), let (.pack(a, _), .pack(b, _)), let (.ownedPack(a, _), .ownedPack(b, _)): return a == b
     case let (.collection(a), .collection(b)), let (.content(a), .content(b)): return a == b
     default: return false
     }
@@ -35,7 +37,7 @@ enum CatalogRoute: Hashable {
 /// One row of the catalog: an element wraps exactly one of collection /
 /// content / pack / webradio; taxa lead to sub-pages or category listings.
 struct CatalogItem: Identifiable, Hashable {
-  enum Kind: String { case collection, content, pack, webradio, page, taxon }
+  enum Kind: String { case collection, content, pack, ownedPack, webradio, page, taxon }
 
   let kind: Kind
   let itemID: String
@@ -57,6 +59,7 @@ struct CatalogItem: Identifiable, Hashable {
     case .collection: return .collection(id: itemID)
     case .content: return .content(id: itemID)
     case .pack: return .pack(id: itemID, title: title)
+    case .ownedPack: return .ownedPack(id: itemID, title: title)
     case .webradio: return nil
     }
   }
@@ -66,6 +69,7 @@ struct CatalogItem: Identifiable, Hashable {
     case .collection: return "books.vertical"
     case .content: return "headphones"
     case .pack: return "gift"
+    case .ownedPack: return "bag"
     case .webradio: return "radio"
     case .page, .taxon: return "square.grid.2x2"
     }

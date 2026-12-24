@@ -157,6 +157,7 @@ struct MainView: View {
         Section("Merlin Catalog") {
           Label("Browse", systemImage: "books.vertical").tag(SidebarItem.catalog)
           Label("Search", systemImage: "magnifyingglass").tag(SidebarItem.search)
+          Label("My Purchases", systemImage: "bag").tag(SidebarItem.purchases)
         }
         Section("Send To") {
           Label {
@@ -180,9 +181,9 @@ struct MainView: View {
     } detail: {
       let section = app.section ?? .library
       let _ = app.libraryVersion
-      if (section == .catalog || section == .search) && !app.loggedIn {
+      if section.needsAccount && !app.loggedIn {
         LoginView(reason: "Log in with your Hello Merlin account to browse the catalog and download episodes to your library.")
-      } else if (section == .catalog || section == .search) && app.settingID == nil {
+      } else if section.needsAccount && app.settingID == nil {
         ContentUnavailableView("Choose your speaker", systemImage: "hifispeaker",
                                description: Text(app.speakers.isEmpty
                                  ? "No speaker on this account — pair one with the mobile app first."
@@ -192,6 +193,7 @@ struct MainView: View {
         case .library: LibraryView()
         case .catalog: CatalogBrowser()
         case .search: SearchView()
+        case .purchases: PurchasesView()
         case .sync: SyncView()
         case .ipod: IPodView()
         }

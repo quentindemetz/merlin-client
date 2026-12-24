@@ -8,7 +8,10 @@ import SwiftUI
 typealias ViewState = SwiftUI.State
 
 enum SidebarItem: String, Hashable {
-  case library, catalog, search, sync, ipod
+  case library, catalog, search, purchases, sync, ipod
+
+  /// Sections that show the Merlin catalog: they need a login and a speaker.
+  var needsAccount: Bool { self == .catalog || self == .search || self == .purchases }
 }
 
 struct StatusMessage: Equatable {
@@ -43,6 +46,7 @@ final class AppModel {
   }
   var catalogPath: [CatalogRoute] = []
   var searchPath: [CatalogRoute] = []
+  var purchasesPath: [CatalogRoute] = []
   var searchText = ""
   var searchQuery = ""
   /// Bumped to put the cursor in the search field (⌘F).
@@ -185,6 +189,7 @@ final class AppModel {
     speakers = []
     catalogPath = []
     searchPath = []
+    purchasesPath = []
   }
 
   func loadSpeakers() async {
@@ -203,6 +208,7 @@ final class AppModel {
     backend.settingID = speaker.id
     catalogPath = []
     searchPath = []
+    purchasesPath = []
     contentVersion += 1
   }
 

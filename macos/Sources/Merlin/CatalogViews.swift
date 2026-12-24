@@ -21,6 +21,7 @@ func destination(_ route: CatalogRoute) -> some View {
     case .collection(let id): CollectionView(id: id)
     case .content(let id): ContentDetailView(id: id)
     case .pack(let id, let title): PackView(id: id, title: title)
+    case .ownedPack(let id, let title): OwnedPackView(id: id, title: title)
     }
   }
 }
@@ -373,6 +374,78 @@ struct PackView: View {
           }
         }
       }
+    }
+    .navigationTitle(title ?? "Pack")
+  }
+}
+
+// MARK: - My purchases
+
+/// The packs the account owns (bought on the store, offered, or preloaded on
+/// a speaker); each opens on its episodes, ready to download.
+struct PurchasesView: View {
+  @Environment(AppModel.self) private var app
+
+  var body: some View {
+    @Bindable var app = app
+    NavigationStack(path: $app.purchasesPath) {
+      Loading(key: [app.settingID ?? "", String(app.contentVersion)], "Loading your purchases…",
+              load: { [backend = app.backend] in try backend.ownedPacks() }) { packs, _ in
+        let items = CatalogSection.unique(packs.compactMap { p in
+          p.id("id").map { CatalogItem(kind: .ownedPack, itemID: $0, title: p.text("title") ?? "Pack", subtitle: nil, imageURL: CatalogFormat.imageURL(p)) }
+        })
+        if items.isEmpty {
+          ContentUnavailableView("No purchases", systemImage: "bag",
+                                 description: Text("Packs bought on the Hello Merlin store show up here."))
+        } else {
+          ItemList(sections: [CatalogSection(id: 0, title: "\(items.count) pack(s)", items: items)])
+        }
+      }
+      .navigationTitle("My Purchases")
+      .navigationDestination(for: CatalogRoute.self) { destination($0) }
+    }
+    .environment(\.openRoute) { CatalogRoute.open($0, in: &app.purchasesPath) }
+  }
+}
+
+struct OwnedPackView: View {
+  let id: String
+  let title: String?
+  @Environment(AppModel.self) private var app
+
+  var body: some View {
+    Loading(key: [id, String(app.contentVersion)], "Loading pack…", load: { [backend = app.backend] in try backend.ownedPack(id) }) { pack, _ in
+      let contents = pack.objs("contents")
+      let episodes = CatalogSection.unique(contents.compactMap(CatalogItem.content))
+      let name = pack.text("title") ?? title ?? "Pack"
+      let total = contents.reduce(0) { $0 + $1.int("duration") }
+      let meta = [CatalogFormat.ages(contents.first ?? [:]), "\(episodes.count) ép.",
+                  total > 0 ? CatalogFormat.duration(total) : nil].compactMap { $0 }.joined(separator: " · ")
+      let missing = episodes.filter { !app.inLibrary.contains($0.itemID) }
+      ItemList(sections: [CatalogSection(id: 0, title: episodes.isEmpty ? "No episode available" : "Episodes", items: episodes)]) {
+        DetailHeader(title: name, imageURL: CatalogFormat.imageURL(pack), symbol: "bag",
+                     lines: [meta].filter { !$0.isEmpty }, description: pack.text("description"))
+      }
+      .toolbar {
+        ToolbarItem {
+          if !episodes.isEmpty && missing.isEmpty {
+            Label("All Episodes Downloaded", systemImage: "checkmark.circle.fill")
+              .foregroundStyle(.green)
+              .help("Every episode of this pack is in your library")
+          } else {
+            Button {
+              // Each episode goes to its collection's folder.
+              app.download(contents: missing.map { ($0.itemID, $0.title, $0.size) })
+            } label: {
+              Label(missing.count < episodes.count ? "Download \(missing.count) Remaining Episode(s)" : "Download All Episodes",
+                    systemImage: "arrow.down.square")
+            }
+            .help("Download the episodes of this pack that aren't in your library yet")
+            .disabled(episodes.isEmpty || missing.allSatisfy { app.tasks.catalogIDs.contains($0.itemID) })
+          }
+        }
+      }
+      .navigationTitle(name)
     }
     .navigationTitle(title ?? "Pack")
   }

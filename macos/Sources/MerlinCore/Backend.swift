@@ -158,6 +158,11 @@ public final class Backend: SyncBackend, @unchecked Sendable {
   public func search(_ query: String) throws -> [JSONObject] { try list("contents/search/\(seg(query))") }
   public func offeredPacks() throws -> [JSONObject] { try list("packs/list/offered") }
   public func packPreview(_ id: String) throws -> JSONObject { try object("packs/preview/\(seg(id))") }
+  /// Packs the account owns: bought on the store, offered, or preloaded on a
+  /// speaker ({"packs": [{id, title, description, type}]}, no contents).
+  public func ownedPacks() throws -> [JSONObject] { try object("users/pack/all").objs("packs") }
+  /// An owned pack with its episodes ("contents", full content objects).
+  public func ownedPack(_ id: String) throws -> JSONObject { try object("users/pack/\(seg(id))") }
 
   /// What is (or will be) on the selected speaker: a tree of folders/contents.
   public func speakerLibrary() throws -> JSONObject { try object("catalogs") }
