@@ -223,6 +223,24 @@ public final class MediaLibrary: @unchecked Sendable {
     (try? db.query("SELECT * FROM tracks WHERE id = ?", [id]))?.first.flatMap(Self.track)
   }
 
+  /// Folders matching every word of `query`, without case or accents: by their
+  /// title (then with all their tracks), or by the title or artist of some
+  /// tracks (then with only those).
+  public func search(_ query: String) -> [(folder: Folder, tracks: [Track])] {
+    let words = SpeakerPlaylist.normalized(query).split(whereSeparator: \.isWhitespace)
+    func matches(_ text: String) -> Bool {
+      let text = SpeakerPlaylist.normalized(text)
+      return words.allSatisfy { text.contains($0) }
+    }
+    let tracks = Dictionary(grouping: allTracks(), by: \.folderID)
+    return folders().compactMap { folder in
+      let all = tracks[folder.id] ?? []
+      if matches(folder.title) { return (folder, all) }
+      let some = all.filter { matches("\($0.title) \($0.artist ?? "")") }
+      return some.isEmpty ? nil : (folder, some)
+    }
+  }
+
   public var trackCount: Int { (try? db.query("SELECT COUNT(*) AS n FROM tracks"))?.first?["n"]?.int ?? 0 }
   public var totalSize: Int { (try? db.query("SELECT SUM(size) AS n FROM tracks"))?.first?["n"]?.int ?? 0 }
 

@@ -9,6 +9,7 @@ struct LibraryView: View {
   @Environment(AppModel.self) private var app
   @ViewState private var selectedFolder: String?
   @ViewState private var selectedTracks = Set<String>()
+  @ViewState private var searchText = ""
   @ViewState private var importing = false
   @ViewState private var pendingFiles: FileBatch?
   @ViewState private var creatingFolder = false
@@ -52,23 +53,38 @@ struct LibraryView: View {
     let _ = app.libraryVersion
     let folders = library.folders()
     let stats = library.folderStats()
-    let folder = folders.first { $0.id == selectedFolder } ?? folders.first
+    // While searching: the folders found, and which of their tracks.
+    let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    let found = query.isEmpty ? nil : library.search(query)
+    let listed = found?.map(\.folder) ?? folders
+    let foundTracks = found.map { Dictionary(uniqueKeysWithValues: $0.map { ($0.folder.id, Set($0.tracks.map(\.id))) }) }
+    let folder = listed.first { $0.id == selectedFolder } ?? listed.first
     VStack(spacing: 0) {
       if folders.isEmpty {
         empty
       } else {
         HSplitView {
-          folderList(library, folders, stats, selected: folder?.id)
-            .frame(minWidth: 200, idealWidth: 240, maxWidth: 340)
+          VStack(spacing: 0) {
+            SearchField(prompt: "Search the library", text: $searchText)
+              .padding(10)
+            Divider()
+            folderList(library, listed, stats, found: foundTracks, selected: folder?.id)
+          }
+          .frame(minWidth: 200, idealWidth: 240, maxWidth: 340)
           if let folder {
-            TrackTable(library: library, folder: folder, folders: folders, selection: $selectedTracks,
+            TrackTable(library: library, folder: folder, folders: folders, found: foundTracks?[folder.id], selection: $selectedTracks,
                        rename: { startRename(.track($0)) }, delete: { deletingTracks = $0 })
               .frame(minWidth: 360)
+          } else {
+            ContentUnavailableView.search(text: query)
+              .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
           }
         }
       }
       LibraryFooter(library: library)
     }
+    // Tracks the search hides must not stay selected (Delete would take them).
+    .onChange(of: searchText) { selectedTracks = [] }
     .overlay {
       if dropTargeted {
         RoundedRectangle(cornerRadius: 12).stroke(.tint, lineWidth: 3).padding(6).allowsHitTesting(false)
@@ -92,7 +108,10 @@ struct LibraryView: View {
         creatingFolder = false
         var made: MediaLibrary.Folder?
         app.edit("New folder") { made = try $0.addFolder(title, section: section) }
-        if let made { selectedFolder = made.id }
+        if let made {
+          searchText = ""
+          selectedFolder = made.id
+        }
       }
     }
     .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
@@ -153,11 +172,12 @@ struct LibraryView: View {
   }
 
   private func folderList(_ library: MediaLibrary, _ folders: [MediaLibrary.Folder],
-                          _ stats: [String: (tracks: Int, size: Int, duration: Int)], selected: String?) -> some View {
+                          _ stats: [String: (tracks: Int, size: Int, duration: Int)],
+                          found: [String: Set<String>]?, selected: String?) -> some View {
     let sections = library.sections()
     return List(selection: Binding(get: { selected }, set: { selectedFolder = $0; selectedTracks = [] })) {
       ForEach(folders) { f in
-        FolderRow(library: library, folder: f, count: stats[f.id]?.tracks ?? 0, version: app.libraryVersion)
+        FolderRow(library: library, folder: f, count: stats[f.id]?.tracks ?? 0, found: found?[f.id]?.count, version: app.libraryVersion)
           .tag(f.id)
           .contextMenu {
             Button("Play Folder") {
@@ -191,11 +211,12 @@ struct LibraryView: View {
             Button("Delete Folder…", role: .destructive) { deletingFolder = f }
           }
       }
-      .onMove { from, to in
+      // A search shows only some of the folders: no reordering then.
+      .onMove(perform: found != nil ? nil : { from, to in
         var ids = folders.map(\.id)
         ids.move(fromOffsets: from, toOffset: to)
         app.edit("Reorder") { try $0.reorderFolders(ids) }
-      }
+      })
     }
     .onDeleteCommand { if let f = folders.first(where: { $0.id == selected }) { deletingFolder = f } }
   }
@@ -249,6 +270,8 @@ struct FolderRow: View {
   let library: MediaLibrary
   let folder: MediaLibrary.Folder
   let count: Int
+  /// Tracks matching the search, if there is one.
+  var found: Int?
   var version = 0
 
   var body: some View {
@@ -256,10 +279,15 @@ struct FolderRow: View {
       LocalCover(url: folder.cover.map(library.url), symbol: folder.source == .merlin ? "books.vertical" : "folder", size: 36, version: version)
       VStack(alignment: .leading, spacing: 2) {
         Text(folder.title).lineLimit(2)
-        Text("\(folder.section) · \(count) track\(count == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
+        Text("\(folder.section) · \(partial)\(count) track\(count == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
       }
     }
     .padding(.vertical, 2)
+  }
+
+  private var partial: String {
+    guard let found, found < count else { return "" }
+    return "\(found) of "
   }
 }
 
@@ -267,6 +295,9 @@ struct TrackTable: View {
   let library: MediaLibrary
   let folder: MediaLibrary.Folder
   let folders: [MediaLibrary.Folder]
+  /// The tracks to list while searching; all of them otherwise. Playing one
+  /// still goes on with the whole folder.
+  var found: Set<String>?
   @Binding var selection: Set<String>
   let rename: (MediaLibrary.Track) -> Void
   let delete: ([String]) -> Void
@@ -298,7 +329,7 @@ struct TrackTable: View {
       if tracks.isEmpty {
         ContentUnavailableView("Empty folder", systemImage: "folder", description: Text("Import files into it, or move tracks here."))
       } else {
-        Table(tracks, selection: $selection) {
+        Table(found.map { ids in tracks.filter { ids.contains($0.id) } } ?? tracks, selection: $selection) {
           TableColumn("#") { t in
             if app.player.current?.id == t.id {
               Image(systemName: app.player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill").foregroundStyle(.tint)

@@ -50,6 +50,24 @@ struct TaggedMedia: MediaTools {
     return u
   }
 
+  @Test func searchFindsFoldersAndTracks() throws {
+    let lib = try MediaLibrary(root: root)
+    try lib.importFile(try source("le loup.mp3"), into: .byAlbum(section: "Musique"), media: TaggedMedia(album: "Forêt enchantée"))
+    try lib.importFile(try source("la souris.mp3"), into: .byAlbum(section: "Musique"), media: TaggedMedia(album: "Forêt enchantée"))
+    try lib.importFile(try source("le chat.mp3"), into: .byAlbum(section: "Musique"), media: TaggedMedia(album: "Comptines"))
+    func found(_ q: String) -> [String: Set<String>] {
+      Dictionary(uniqueKeysWithValues: lib.search(q).map { ($0.folder.title, Set($0.tracks.map(\.title))) })
+    }
+
+    // A folder found by its title comes with all its tracks.
+    #expect(found("ENCHANTEE foret") == ["Forêt enchantée": ["Le Loup", "La Souris"]])
+    // Otherwise only the matching tracks, by title and artist.
+    #expect(found("loup") == ["Forêt enchantée": ["Le Loup"]])
+    #expect(found(" des  chat ") == ["Comptines": ["Le Chat"]])
+    #expect(found("loup chat").isEmpty)
+    #expect(lib.search("henri").map(\.folder.title) == lib.folders().map(\.title))
+  }
+
   @Test func importsGoIntoAFolderPerAlbum() throws {
     let lib = try MediaLibrary(root: root)
     let (a, action) = try lib.importFile(try source("le loup.mp3"), into: .byAlbum(section: "Musique"),

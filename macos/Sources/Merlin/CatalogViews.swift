@@ -48,6 +48,38 @@ struct CatalogBrowser: View {
   }
 }
 
+/// A search box with a clear button.
+struct SearchField: View {
+  let prompt: String
+  @Binding var text: String
+  /// The focus of a parent that moves the cursor here itself.
+  var focus: FocusState<Bool>.Binding?
+  var onSubmit: () -> Void = {}
+  @FocusState private var ownFocus: Bool
+
+  var body: some View {
+    let focused = focus ?? $ownFocus
+    HStack(spacing: 6) {
+      Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+      TextField(prompt, text: $text)
+        .textFieldStyle(.plain)
+        .focused(focused)
+        .onSubmit(onSubmit)
+      if !text.isEmpty {
+        Button {
+          text = ""
+          focused.wrappedValue = true
+        } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+          .buttonStyle(.plain)
+          .help("Clear")
+      }
+    }
+    .padding(.horizontal, 10)
+    .padding(.vertical, 7)
+    .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+  }
+}
+
 struct SearchView: View {
   @Environment(AppModel.self) private var app
   @FocusState private var fieldFocused: Bool
@@ -57,24 +89,7 @@ struct SearchView: View {
     VStack(spacing: 0) {
       // A field of its own: .searchable on a view swapped into the split
       // view's detail never reaches the window toolbar on macOS.
-      HStack(spacing: 6) {
-        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-        TextField("Search the catalog", text: $app.searchText)
-          .textFieldStyle(.plain)
-          .focused($fieldFocused)
-          .onSubmit(submit)
-        if !app.searchText.isEmpty {
-          Button {
-            app.searchText = ""
-            fieldFocused = true
-          } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-            .buttonStyle(.plain)
-            .help("Clear")
-        }
-      }
-      .padding(.horizontal, 10)
-      .padding(.vertical, 7)
-      .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+      SearchField(prompt: "Search the catalog", text: $app.searchText, focus: $fieldFocused, onSubmit: submit)
       .padding(.horizontal, 16)
       .padding(.vertical, 10)
       Divider()

@@ -70,6 +70,9 @@ to another disk or opened from another Mac as is.
   (64k mono) copy at sync time. The iPod needs MP3, so other formats get a
   256k copy. Copies are made several at a time, cached in
   `~/.config/merlin/cache/converted/`, and remade only when the original changes.
+* **Searching:** the field above the folders filters them as you type, by folder
+  title, track title or artist, ignoring case and accents. A folder found by its
+  title shows all its tracks, otherwise only the matching ones.
 * **Playing:** double-click a track (or select it and press Return or Space)
   to play it and the rest of its folder; folders have a Play button and a
   *Play Folder* menu item. The player bar at the bottom has previous / play /
