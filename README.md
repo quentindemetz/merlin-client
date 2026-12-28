@@ -15,9 +15,15 @@ until commit `f956b00`; the git history still has it.
 cd macos
 ./build-app.sh            # → build/Merlin.app (add --install to copy it to /Applications)
 ./test.sh                 # core tests (fake speaker, real pf helper script against a fake pfctl)
+./lint.sh                 # SwiftLint, as an error for anything it finds (--fix corrects what it can)
 ```
 
-Both scripts work with the Xcode Command Line Tools alone. The app's state
+`lint.sh` also runs on CI, and before each commit once
+[prek](https://prek.j178.dev) is set up: `brew install prek && prek install`.
+It downloads the right SwiftLint by itself. The rules are in `.swiftlint.yml`;
+one of them asks for named constants instead of bare numbers.
+
+The scripts work with the Xcode Command Line Tools alone. The app's state
 (login, selected speaker, logs, pending reports, caches) lives in
 `~/.config/merlin`; `$MERLIN_HOME` moves it.
 

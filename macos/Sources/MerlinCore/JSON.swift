@@ -164,7 +164,7 @@ public indirect enum OrderedJSON: Equatable {
       case "\u{08}": out += "\\b"
       case "\u{0C}": out += "\\f"
       default:
-        if u.value < 0x20 { out += String(format: "\\u%04x", u.value) } else { out.unicodeScalars.append(u) }
+        if u.value < UInt32(UInt8(ascii: " ")) { out += String(format: "\\u%04x", u.value) } else { out.unicodeScalars.append(u) }
       }
     }
     out += "\""
@@ -183,12 +183,24 @@ public indirect enum OrderedJSON: Equatable {
   private struct Parser {
     let b: [UInt8]
     var i = 0
+
+    private enum Control {
+      static let backspace: UInt8 = 0x08
+      static let tab: UInt8 = 0x09
+      static let lineFeed: UInt8 = 0x0A
+      static let formFeed: UInt8 = 0x0C
+      static let carriageReturn: UInt8 = 0x0D
+    }
+
+    private static let whitespace: Set<UInt8> = [UInt8(ascii: " "), Control.tab, Control.lineFeed, Control.carriageReturn]
+    private static let escapeDigits = 4
+
     init(_ b: [UInt8]) { self.b = b }
 
     func fail(_ what: String) -> MerlinError { MerlinError("invalid JSON: \(what) at offset \(i)") }
 
     mutating func skipSpace() {
-      while i < b.count, [0x20, 0x09, 0x0A, 0x0D].contains(b[i]) { i += 1 }
+      while i < b.count, Self.whitespace.contains(b[i]) { i += 1 }
     }
 
     mutating func value() throws -> OrderedJSON {
@@ -266,17 +278,18 @@ public indirect enum OrderedJSON: Equatable {
         let e = b[i]
         i += 1
         switch e {
-        case UInt8(ascii: "n"): bytes.append(0x0A)
-        case UInt8(ascii: "r"): bytes.append(0x0D)
-        case UInt8(ascii: "t"): bytes.append(0x09)
-        case UInt8(ascii: "b"): bytes.append(0x08)
-        case UInt8(ascii: "f"): bytes.append(0x0C)
+        case UInt8(ascii: "n"): bytes.append(Control.lineFeed)
+        case UInt8(ascii: "r"): bytes.append(Control.carriageReturn)
+        case UInt8(ascii: "t"): bytes.append(Control.tab)
+        case UInt8(ascii: "b"): bytes.append(Control.backspace)
+        case UInt8(ascii: "f"): bytes.append(Control.formFeed)
         case UInt8(ascii: "u"):
           var scalar = try hex4()
-          if (0xD800..<0xDC00).contains(scalar), i + 1 < b.count, b[i] == UInt8(ascii: "\\"), b[i + 1] == UInt8(ascii: "u") {
+          if UTF16.isLeadSurrogate(UInt16(scalar)), i + 1 < b.count, b[i] == UInt8(ascii: "\\"), b[i + 1] == UInt8(ascii: "u") {
             i += 2
             let low = try hex4()
-            scalar = 0x10000 + ((scalar - 0xD800) << 10) + (low - 0xDC00)
+            let pair = [UInt16(scalar), UInt16(low)]
+            scalar = String(decoding: pair, as: UTF16.self).unicodeScalars.first?.value ?? scalar
           }
           bytes += Array(String(Unicode.Scalar(scalar).map(Character.init) ?? "\u{FFFD}").utf8)
         default: bytes.append(e) // \" \\ \/
@@ -286,10 +299,11 @@ public indirect enum OrderedJSON: Equatable {
     }
 
     mutating func hex4() throws -> UInt32 {
-      guard i + 4 <= b.count, let v = UInt32(String(decoding: b[i..<i + 4], as: UTF8.self), radix: 16) else {
+      guard i + Self.escapeDigits <= b.count,
+            let v = UInt32(String(decoding: b[i..<i + Self.escapeDigits], as: UTF8.self), radix: Units.hexRadix) else {
         throw fail("bad \\u escape")
       }
-      i += 4
+      i += Self.escapeDigits
       return v
     }
   }

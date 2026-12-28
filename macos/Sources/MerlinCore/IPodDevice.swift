@@ -46,9 +46,10 @@ public enum IPodGeneration: String, CaseIterable, Sendable {
   /// model number (ModelNumStr without its first letter) -> capacity (GB), generation
   static let models: [String: (Double, IPodGeneration)] = {
     var out: [String: (Double, IPodGeneration)] = [:]
+    let fieldCount = 3 // number:capacity:generation
     for item in table.split(separator: " ") {
       let f = item.split(separator: ":")
-      if f.count == 3, let gb = Double(f[1]), let gen = IPodGeneration(rawValue: String(f[2])) { out[String(f[0])] = (gb, gen) }
+      if f.count == fieldCount, let gb = Double(f[1]), let gen = IPodGeneration(rawValue: String(f[2])) { out[String(f[0])] = (gb, gen) }
     }
     return out
   }()
@@ -109,16 +110,21 @@ public struct IPodDevice: Identifiable, Hashable, Sendable {
   public var databaseURL: URL { itunesDir.appendingPathComponent("iTunesDB") }
   var deviceDir: URL { control.appendingPathComponent("Device") }
 
+  private static let bytesPerGigabyte = 1e9
+  private static let megabytesPerGigabyte = 1000.0
+  /// A disk this much bigger than the model's isn't the original one.
+  private static let upgradedRatio = 1.25
+
   public var modelName: String {
     let name = generation?.name ?? "iPod"
     // An iPod whose disk was upgraded (flash cards…) is bigger than its model.
     let values = try? mountPoint.resourceValues(forKeys: [.volumeTotalCapacityKey, .isVolumeKey])
     let total = values?.isVolume == true ? values?.volumeTotalCapacity ?? 0 : 0
-    if let gb = capacityGB, Double(total) > gb * 1.25e9 {
+    if let gb = capacityGB, Double(total) > gb * Self.bytesPerGigabyte * Self.upgradedRatio {
       return "\(name), \(ByteCountFormatter.string(fromByteCount: Int64(total), countStyle: .file)) (upgraded)"
     }
     guard let gb = capacityGB, gb > 0 else { return name }
-    return gb < 1 ? "\(name), \(Int(gb * 1000)) MB" : "\(name), \(gb == gb.rounded() ? String(Int(gb)) : String(gb)) GB"
+    return gb < 1 ? "\(name), \(Int(gb * Self.megabytesPerGigabyte)) MB" : "\(name), \(gb == gb.rounded() ? String(Int(gb)) : String(gb)) GB"
   }
 
   /// Mounted volumes that look like an iPod in disk mode.
@@ -127,6 +133,8 @@ public struct IPodDevice: Identifiable, Hashable, Sendable {
     let volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: keys, options: [.skipHiddenVolumes]) ?? []
     return volumes.compactMap { IPodDevice(mountPoint: $0) }
   }
+
+  private static let modelNumberLength = 4
 
   public init?(mountPoint: URL) {
     var isDir: ObjCBool = false
@@ -142,7 +150,7 @@ public struct IPodDevice: Identifiable, Hashable, Sendable {
 
     var number = sysInfo["ModelNumStr"]
     if let n = number, let first = n.unicodeScalars.first, CharacterSet.letters.contains(first) { number = String(n.dropFirst()) }
-    number = number.map { String($0.prefix(4)) }
+    number = number.map { String($0.prefix(Self.modelNumberLength)) }
     modelNumber = number
     let known = number.flatMap { IPodGeneration.models[$0] }
     generation = known?.1
@@ -172,17 +180,15 @@ public struct IPodDevice: Identifiable, Hashable, Sendable {
   /// The FireWire GUID as bytes (libgpod's itdb_device_get_hex_uuid).
   public var firewireID: [UInt8]? {
     guard var s = firewireGUID?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
-    if s.lowercased().hasPrefix("0x") { s = String(s.dropFirst(2)) }
-    guard s.count % 2 == 0, s.count <= 40, s.allSatisfy(\.isHexDigit) else { return nil }
-    var bytes: [UInt8] = []
-    var i = s.startIndex
-    while i < s.endIndex {
-      let j = s.index(i, offsetBy: 2)
-      bytes.append(UInt8(s[i..<j], radix: 16)!)
-      i = j
-    }
-    return bytes
+    if s.lowercased().hasPrefix(Self.hexPrefix) { s = String(s.dropFirst(Self.hexPrefix.count)) }
+    guard s.count <= Self.maxFirewireDigits, s.allSatisfy(\.isHexDigit), let bytes = Data(hex: s) else { return nil }
+    return [UInt8](bytes)
   }
+
+  private static let hexPrefix = "0x"
+  private static let maxFirewireDigits = 40
+  private static let serialDigits = 16
+  private static let devicePrefix = "/dev/"
 
   /// Without SysInfoExtended, the GUID is the iPod's USB serial number
   /// (16 hex digits on the models that need it).
@@ -190,25 +196,28 @@ public struct IPodDevice: Identifiable, Hashable, Sendable {
     var fs = statfs()
     guard statfs(volume.path, &fs) == 0 else { return nil }
     let from = withUnsafeBytes(of: &fs.f_mntfromname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-    guard from.hasPrefix("/dev/") else { return nil }
-    guard let matching = IOBSDNameMatching(kIOMainPortDefault, 0, String(from.dropFirst(5))) else { return nil }
+    guard from.hasPrefix(devicePrefix) else { return nil }
+    guard let matching = IOBSDNameMatching(kIOMainPortDefault, 0, String(from.dropFirst(devicePrefix.count))) else { return nil }
     let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
     guard service != 0 else { return nil }
     defer { IOObjectRelease(service) }
     let options = IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)
     let serial = IORegistryEntrySearchCFProperty(service, kIOServicePlane, "USB Serial Number" as CFString, kCFAllocatorDefault, options) as? String
-    guard let serial, serial.count == 16, serial.allSatisfy(\.isHexDigit) else { return nil }
+    guard let serial, serial.count == serialDigits, serial.allSatisfy(\.isHexDigit) else { return nil }
     return serial
   }
+
+  /// SysInfoExtended's DBVersion for the models that need hash58.
+  private static let hash58DBVersion = 3
 
   /// Which checksum the database needs: SysInfoExtended knows best, then the
   /// model table, then what iTunes wrote last time.
   public func checksum(existing db: ITunesDB?) -> IPodChecksum {
     if FileManager.default.fileExists(atPath: itunesDir.appendingPathComponent("iTunesCDB").path) { return .unsupported }
-    if let v = dbVersion { return v <= 2 ? .none : v == 3 ? .hash58 : .unsupported }
+    if let v = dbVersion { return v < Self.hash58DBVersion ? .none : v == Self.hash58DBVersion ? .hash58 : .unsupported }
     if let g = generation, g.checksum != .none { return g.checksum }
     if let db {
-      if db.hashingScheme >= 2 || db.hasNewerChecksum { return .unsupported }
+      if db.hashingScheme > 1 || db.hasNewerChecksum { return .unsupported }
       if db.hashingScheme == 1 { return .hash58 }
     }
     return .none

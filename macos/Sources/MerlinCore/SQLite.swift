@@ -14,6 +14,8 @@ final class SQLite: @unchecked Sendable {
   private let lock = NSRecursiveLock()
   let url: URL
 
+  private static let busyTimeoutMS: Int32 = 3000
+
   init(url: URL) throws {
     self.url = url
     let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
@@ -22,7 +24,7 @@ final class SQLite: @unchecked Sendable {
       sqlite3_close(db)
       throw MerlinError("can't open \(url.lastPathComponent): \(message)")
     }
-    sqlite3_busy_timeout(db, 3000)
+    sqlite3_busy_timeout(db, Self.busyTimeoutMS)
     try exec("PRAGMA foreign_keys = ON")
   }
 

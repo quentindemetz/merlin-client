@@ -72,7 +72,7 @@ public final class Wifi: SyncWifi, @unchecked Sendable {
     while !onSpeaker {
       try cancel.check()
       if Date() > deadline {
-        throw MerlinError("the speaker's Wi-Fi \(ssid) didn't show up within \(Int(timing.giveUp / 60)) minutes")
+        throw MerlinError("the speaker's Wi-Fi \(ssid) didn't show up within \(Int(timing.giveUp) / Units.secondsPerMinute) minutes")
       }
       let nets = scan()
       if nets == nil || nets!.contains(ssid) { // can't scan (no permission): just try

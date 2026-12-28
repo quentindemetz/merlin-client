@@ -8,6 +8,14 @@ import Observation
 /// on), with the keyboard's media keys and Control Center wired in.
 @MainActor @Observable
 final class Player {
+  private static let refreshInterval = 0.25
+  /// Divides a second evenly for the usual frame rates.
+  private static let timescale: CMTimeScale = 600
+  /// This close to the end, playing starts over.
+  private static let endMargin = 0.5
+  /// Later than this in a track, "previous" goes back to its start.
+  private static let restartAfter = 3.0
+
   private(set) var queue: [MediaLibrary.Track] = []
   private(set) var index = 0
   private(set) var isPlaying = false
@@ -26,7 +34,7 @@ final class Player {
   var hasNext: Bool { index + 1 < queue.count }
 
   init() {
-    timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] t in
+    timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: Self.refreshInterval, preferredTimescale: Self.timescale), queue: .main) { [weak self] t in
       MainActor.assumeIsolated { self?.tick(t) }
     }
     endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
@@ -54,7 +62,7 @@ final class Player {
       player.pause()
       isPlaying = false
     } else {
-      if duration > 0, time >= duration - 0.5 { player.seek(to: .zero) }
+      if duration > 0, time >= duration - Self.endMargin { player.seek(to: .zero) }
       player.play()
       isPlaying = true
     }
@@ -65,7 +73,7 @@ final class Player {
 
   /// Back to the start of the track, or the previous one if near the start.
   func previous() {
-    if time > 3 || index == 0 {
+    if time > Self.restartAfter || index == 0 {
       seek(to: 0)
     } else {
       skip(by: -1)
@@ -74,7 +82,7 @@ final class Player {
 
   func seek(to seconds: Double) {
     time = seconds
-    player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+    player.seek(to: CMTime(seconds: seconds, preferredTimescale: Self.timescale), toleranceBefore: .zero, toleranceAfter: .zero)
     updateNowPlaying()
   }
 

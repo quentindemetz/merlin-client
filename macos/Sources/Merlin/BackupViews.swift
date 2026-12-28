@@ -54,7 +54,7 @@ struct BackupSettingsView: View {
       }
     }
     .formStyle(.grouped)
-    .frame(width: 480)
+    .frame(width: Layout.Width.wideDialog)
     .onAppear {
       guard !loaded else { return }
       loaded = true
@@ -109,8 +109,8 @@ struct BackupBar: View {
     let backup: BackupModel = app.backup
     if let kind = backup.running {
       let p = backup.progress
-      VStack(alignment: .leading, spacing: 5) {
-        HStack(spacing: 8) {
+      VStack(alignment: .leading, spacing: Layout.Spacing.compact) {
+        HStack(spacing: Layout.Spacing.small) {
           Image(systemName: kind == .backup ? "icloud.and.arrow.up" : "icloud.and.arrow.down")
           Text(Self.title(kind, p, bucket: backup.settings.bucket)).lineLimit(1)
           Spacer()
@@ -125,8 +125,8 @@ struct BackupBar: View {
         }
       }
       .font(.callout)
-      .padding(.horizontal, 12)
-      .padding(.vertical, 8)
+      .padding(.horizontal, Layout.Spacing.medium)
+      .padding(.vertical, Layout.Spacing.small)
       .background(.bar)
       .overlay(alignment: .top) { Divider() }
     }

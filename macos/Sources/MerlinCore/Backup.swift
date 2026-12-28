@@ -383,13 +383,14 @@ public final class LibraryBackup: @unchecked Sendable {
 
 extension Data {
   init?(hex: String) {
-    guard hex.count % 2 == 0 else { return nil }
+    let digitsPerByte = 2
+    guard hex.count.isMultiple(of: digitsPerByte) else { return nil }
     var bytes = [UInt8]()
-    bytes.reserveCapacity(hex.count / 2)
+    bytes.reserveCapacity(hex.count / digitsPerByte)
     var i = hex.startIndex
     while i < hex.endIndex {
-      let j = hex.index(i, offsetBy: 2)
-      guard let b = UInt8(hex[i..<j], radix: 16) else { return nil }
+      let j = hex.index(i, offsetBy: digitsPerByte)
+      guard let b = UInt8(hex[i..<j], radix: Units.hexRadix) else { return nil }
       bytes.append(b)
       i = j
     }

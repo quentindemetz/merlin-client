@@ -37,10 +37,10 @@ final class DailyFile: @unchecked Sendable {
   }
 
   private func prune(_ keepDays: Int) {
-    let cutoff = Self.day(Date().addingTimeInterval(-Double(keepDays) * 86_400))
+    let cutoff = Self.day(Date().addingTimeInterval(-Double(keepDays * Units.secondsPerDay)))
     for name in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where name.hasPrefix(prefix) {
-      let day = name.dropFirst(prefix.count).prefix(10)
-      if day.count == 10, day < cutoff { try? FileManager.default.removeItem(at: dir.appendingPathComponent(name)) }
+      let day = name.dropFirst(prefix.count).prefix(cutoff.count)
+      if day.count == cutoff.count, day < cutoff { try? FileManager.default.removeItem(at: dir.appendingPathComponent(name)) }
     }
   }
 }
@@ -118,6 +118,7 @@ public enum Redact {
   static let bearer = regex("\\b(Bearer)\\s+\\S+", caseless: true)
 
   static func regex(_ p: String, caseless: Bool = false) -> NSRegularExpression {
+    // swiftlint:disable:next force_try - the patterns are the constants above
     try! NSRegularExpression(pattern: p, options: caseless ? [.caseInsensitive] : [])
   }
 
@@ -207,7 +208,7 @@ public enum Redact {
 /// readable only by the user. Thread-safe.
 public final class HttpLog: @unchecked Sendable {
   static let maxBody = 1_000_000 // bytes of (already redacted) JSON per body
-  static let textLimit = 256 * 1024 // streamed text bodies (downloads)
+  static let textLimit = 1 << 18 // 256 KiB, streamed text bodies (downloads)
 
   private let file: DailyFile
   private let echo: ((String) -> Void)?
@@ -258,12 +259,15 @@ public final class HttpLog: @unchecked Sendable {
     return "<binary \(total) bytes, \(contentType ?? "unknown type"), sha256=\(hex(sha.finalize()))>"
   }
 
+  /// How much of a body tells text from binary.
+  private static let sniffLength = 1024
+
   static func textual(_ contentType: String?, _ head: Data) -> Bool {
     if let type = contentType {
       return type.range(of: "^(text/|application/(json|xml|problem|x-www-form-urlencoded|javascript))|\\+json|\\+xml",
                         options: [.regularExpression, .caseInsensitive]) != nil
     }
-    guard let sample = String(data: head.prefix(1024), encoding: .utf8) else { return false }
+    guard let sample = String(data: head.prefix(sniffLength), encoding: .utf8) else { return false }
     return !sample.contains("\0")
   }
 

@@ -59,12 +59,14 @@ public final class MacNetwork: NetworkControl, @unchecked Sendable {
     _ = try? Shell.run("/usr/sbin/networksetup", ["-removepreferredwirelessnetwork", interfaceName, ssid])
   }
 
+  private static let powerCyclePause = 3.0
+
   /// Makes macOS auto-join its preferred network (used when the previous
   /// network's name couldn't be read).
   public func powerCycle() throws {
     guard let wifi else { throw MerlinError("no Wi-Fi interface") }
     try wifi.setPower(false)
-    Thread.sleep(forTimeInterval: 3)
+    Thread.sleep(forTimeInterval: Self.powerCyclePause)
     try wifi.setPower(true)
   }
 }
@@ -79,7 +81,7 @@ public final class LocationPermission: NSObject, CLLocationManagerDelegate {
   private var waiters: [(Status) -> Void] = []
   public var onChange: ((Status) -> Void)?
 
-  public override init() {
+  override public init() {
     super.init()
     manager.delegate = self
   }

@@ -24,7 +24,7 @@ public final class CancelToken: @unchecked Sendable {
       try check()
       let left = deadline.timeIntervalSinceNow
       if left <= 0 { return }
-      Thread.sleep(forTimeInterval: min(left, 0.1))
+      Thread.sleep(forTimeInterval: min(left, cancelPollInterval))
     }
   }
 }
@@ -37,7 +37,20 @@ extension Optional where Wrapped == CancelToken {
   }
 }
 
+/// How often blocking waits look whether they were cancelled, in seconds.
+let cancelPollInterval = 0.1
+
+/// A timeout for poll(2), rounded up so it never returns too early.
+func pollMilliseconds(_ seconds: Double) -> Int32 {
+  Int32(seconds * Double(Units.millisecondsPerSecond)) + 1
+}
+
+/// Milliseconds since a time given by monotonic().
+func millisecondsSince(_ started: Double) -> Int {
+  Int(((monotonic() - started) * Double(Units.millisecondsPerSecond)).rounded())
+}
+
 /// Monotonic clock in seconds.
 func monotonic() -> Double {
-  Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000_000
+  Double(DispatchTime.now().uptimeNanoseconds) / Units.nanosecondsPerSecond
 }

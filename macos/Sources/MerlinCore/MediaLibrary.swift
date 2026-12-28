@@ -194,9 +194,11 @@ public final class MediaLibrary: @unchecked Sendable {
   }
 
   /// Leftover scratch files from interrupted imports.
+  private static let uuidLength = 36
+
   public func cleanScratch() {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-    for n in names where n.hasPrefix(".") && UUID(uuidString: String(n.dropFirst().prefix(36))) != nil {
+    for n in names where n.hasPrefix(".") && UUID(uuidString: String(n.dropFirst().prefix(Self.uuidLength))) != nil {
       try? FileManager.default.removeItem(at: root.appendingPathComponent(n))
     }
   }
@@ -413,6 +415,8 @@ public final class MediaLibrary: @unchecked Sendable {
     ((try? db.query("SELECT MAX(position) AS p FROM tracks WHERE folder_id = ?", [folderID]))?.first?["p"]?.int ?? -1) + 1
   }
 
+  // swiftlint:disable function_parameter_count
+
   /// Adds a track whose audio (and optional cover) are scratch files:
   /// they are moved into the library under the track's id.
   func insertTrack(id: String = newID(), folderID: String, title: String, artist: String?, episode: Int?, duration: Int?,
@@ -452,6 +456,7 @@ public final class MediaLibrary: @unchecked Sendable {
       throw error
     }
   }
+  // swiftlint:enable function_parameter_count
 
   // MARK: Artwork in the files
 

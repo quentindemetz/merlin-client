@@ -213,13 +213,13 @@ struct Artwork: View {
       }
     }
     .frame(width: size, height: size)
-    .clipShape(RoundedRectangle(cornerRadius: size / 6))
+    .clipShape(RoundedRectangle(cornerRadius: size * Layout.Cover.cornerRatio))
   }
 
   private var placeholder: some View {
-    RoundedRectangle(cornerRadius: size / 6)
+    RoundedRectangle(cornerRadius: size * Layout.Cover.cornerRatio)
       .fill(.quaternary)
-      .overlay(Image(systemName: symbol).font(.system(size: size * 0.42)).foregroundStyle(.secondary))
+      .overlay(Image(systemName: symbol).font(.system(size: size * Layout.Cover.symbolRatio)).foregroundStyle(.secondary))
   }
 }
 
@@ -229,18 +229,18 @@ struct CatalogRow: View {
 
   var body: some View {
     let state = app.downloadState(item)
-    HStack(spacing: 10) {
+    HStack(spacing: Layout.Spacing.row) {
       Artwork(url: item.imageURL, symbol: item.symbol)
         .overlay(alignment: .bottomTrailing) {
           if state == .downloaded {
             Image(systemName: "checkmark.circle.fill")
               .symbolRenderingMode(.palette)
               .foregroundStyle(.white, .green)
-              .font(.system(size: 15))
-              .offset(x: 4, y: 4)
+              .font(.system(size: Layout.Symbol.badge))
+              .offset(x: Layout.Spacing.tight, y: Layout.Spacing.tight)
           }
         }
-      VStack(alignment: .leading, spacing: 2) {
+      VStack(alignment: .leading, spacing: Layout.Spacing.line) {
         Text(item.title).lineLimit(2)
         if let subtitle = item.subtitle {
           Text(subtitle).font(.caption).foregroundStyle(.secondary)
@@ -257,7 +257,7 @@ struct CatalogRow: View {
         Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
       }
     }
-    .padding(.vertical, 2)
+    .padding(.vertical, Layout.Spacing.line)
     .help(state == .downloaded ? "Already in your library" : "")
   }
 }
@@ -266,9 +266,9 @@ struct DownloadedBadge: View {
   var body: some View {
     Label("Downloaded", systemImage: "checkmark")
       .font(.caption2.weight(.semibold))
-      .padding(.horizontal, 6)
-      .padding(.vertical, 2)
-      .background(Color.green.opacity(0.18), in: Capsule())
+      .padding(.horizontal, Layout.Spacing.snug)
+      .padding(.vertical, Layout.Spacing.line)
+      .background(Color.green.opacity(Layout.tagOpacity), in: Capsule())
       .foregroundStyle(.green)
   }
 }
@@ -280,9 +280,9 @@ struct Badge: View {
   var body: some View {
     Text(text)
       .font(.caption2.weight(.semibold))
-      .padding(.horizontal, 6)
-      .padding(.vertical, 2)
-      .background(color.opacity(0.18), in: Capsule())
+      .padding(.horizontal, Layout.Spacing.snug)
+      .padding(.vertical, Layout.Spacing.line)
+      .background(color.opacity(Layout.tagOpacity), in: Capsule())
       .foregroundStyle(color)
   }
 }

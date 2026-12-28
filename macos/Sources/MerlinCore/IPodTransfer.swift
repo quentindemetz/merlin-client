@@ -17,7 +17,7 @@ public struct IPodContent {
     public let trackCount: Int
     public let source: URL
     /// The track's cover, else its folder's.
-    public var cover: URL? = nil
+    public var cover: URL?
   }
 
   public struct Folder: Equatable {
@@ -94,6 +94,8 @@ public struct AudioFacts: Equatable {
   public let bitrate: Int // kbit/s
   public let sampleRate: Int
 
+  private static let bitsPerKilobit = 1000
+
   public static func read(_ url: URL) throws -> AudioFacts {
     var file: AudioFileID?
     guard AudioFileOpenURL(url as CFURL, .readPermission, 0, &file) == noErr, let file else {
@@ -109,7 +111,7 @@ public struct AudioFacts: Equatable {
     var format = AudioStreamBasicDescription()
     size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
     AudioFileGetProperty(file, kAudioFilePropertyDataFormat, &size, &format)
-    return AudioFacts(durationMS: Int((duration * 1000).rounded()), bitrate: Int(bitrate / 1000), sampleRate: Int(format.mSampleRate))
+    return AudioFacts(durationMS: Int((duration * Double(Units.millisecondsPerSecond)).rounded()), bitrate: Int(bitrate) / bitsPerKilobit, sampleRate: Int(format.mSampleRate))
   }
 }
 
@@ -150,19 +152,19 @@ public final class IPodTransfer: @unchecked Sendable {
 
     init(_ json: JSONObject) {
       for (uuid, value) in json.obj("tracks") ?? [:] {
-        guard let t = value as? JSONObject, let dbid = t.str("dbid").flatMap({ UInt64($0, radix: 16) }), let path = t.str("path") else { continue }
+        guard let t = value as? JSONObject, let dbid = t.str("dbid").flatMap({ UInt64($0, radix: Units.hexRadix) }), let path = t.str("path") else { continue }
         tracks[uuid] = Track(dbid: dbid, path: path, sourceSize: t.int("source_size"))
       }
       for (uuid, value) in json.obj("playlists") ?? [:] {
-        if let id = (value as? String).flatMap({ UInt64($0, radix: 16) }) { playlists[uuid] = id }
+        if let id = (value as? String).flatMap({ UInt64($0, radix: Units.hexRadix) }) { playlists[uuid] = id }
       }
       artworkFiles = (json["artwork_files"] as? [String]) ?? []
     }
 
     var json: JSONObject {
       ["version": 1,
-       "tracks": tracks.mapValues { ["dbid": String($0.dbid, radix: 16), "path": $0.path, "source_size": $0.sourceSize] as JSONObject },
-       "playlists": playlists.mapValues { String($0, radix: 16) },
+       "tracks": tracks.mapValues { ["dbid": String($0.dbid, radix: Units.hexRadix), "path": $0.path, "source_size": $0.sourceSize] as JSONObject },
+       "playlists": playlists.mapValues { String($0, radix: Units.hexRadix) },
        "artwork_files": artworkFiles]
     }
   }
@@ -189,13 +191,17 @@ public final class IPodTransfer: @unchecked Sendable {
     return ITunesDB(name: device.volumeName)
   }
 
+  private static let folderNameLength = 3
+  /// How many folders a new iPod gets.
+  private static let folderCount = 20
+
   /// The F00...Fnn folders music goes into.
   func musicFolders() throws -> [String] {
     try fm.createDirectory(at: device.musicDir, withIntermediateDirectories: true)
     var dirs = ((try? fm.contentsOfDirectory(atPath: device.musicDir.path)) ?? [])
-      .filter { $0.count == 3 && $0.uppercased().hasPrefix("F") && Int($0.dropFirst()) != nil }.sorted()
+      .filter { $0.count == Self.folderNameLength && $0.uppercased().hasPrefix("F") && Int($0.dropFirst()) != nil }.sorted()
     if dirs.isEmpty {
-      dirs = (0..<20).map { String(format: "F%02d", $0) }
+      dirs = (0..<Self.folderCount).map { String(format: "F%02d", $0) }
       for d in dirs { try fm.createDirectory(at: device.musicDir.appendingPathComponent(d), withIntermediateDirectories: true) }
     }
     return dirs
@@ -308,11 +314,11 @@ public final class IPodTransfer: @unchecked Sendable {
       } catch {
         say("warning: covers left out (\(error.userMessage))")
       }
-      let backup = try art.map(commitArtwork)
+      let backup = try art.flatMap(commitArtwork)
       do {
         try write(db)
       } catch {
-        if let art { rollbackArtwork(art, backup: backup ?? nil) }
+        if let art { rollbackArtwork(art, backup: backup) }
         throw error
       }
       if let art {
@@ -346,11 +352,11 @@ public final class IPodTransfer: @unchecked Sendable {
     let otg = onTheGo.enumerated().map { ITunesPlaylist(name: "On-The-Go \($0 + 1)", id: ITunesDB.randomID(), trackDBIDs: $1) }
     db.replace(tracks: [], removing: removed, playlists: otg, removingPlaylists: Set(manifest.playlists.values))
     let art = try? prepareArtwork(db, covers: [], merlin: removed, oldFiles: manifest.artworkFiles)
-    let backup = try art.map(commitArtwork)
+    let backup = try art.flatMap(commitArtwork)
     do {
       try write(db)
     } catch {
-      if let art { rollbackArtwork(art, backup: backup ?? nil) }
+      if let art { rollbackArtwork(art, backup: backup) }
       throw error
     }
     if let art { finishArtwork(art) }
@@ -378,9 +384,11 @@ public final class IPodTransfer: @unchecked Sendable {
     return lists
   }
 
+  private static let maxOnTheGoPlaylists = 20
+
   private func onTheGoFiles() -> [URL] {
     var urls = [device.itunesDir.appendingPathComponent("OTGPlaylistInfo")]
-    for i in 1...20 { urls.append(device.itunesDir.appendingPathComponent("OTGPlaylistInfo_\(i)")) }
+    for i in 1...Self.maxOnTheGoPlaylists { urls.append(device.itunesDir.appendingPathComponent("OTGPlaylistInfo_\(i)")) }
     return urls.filter { fm.fileExists(atPath: $0.path) }
   }
 
@@ -426,12 +434,15 @@ public final class IPodTransfer: @unchecked Sendable {
     say("Music database updated (\(db.trackCount) tracks on the iPod).")
   }
 
+  private static let randomLetters = 5
+  private static let maxNameAttempts = 1000
+
   /// A new file name, iTunes-style: Music/Fxx/ABCD.mp3.
   private func newPath(_ folders: [String]) throws -> String {
     let letters = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-    for _ in 0..<1000 {
+    for _ in 0..<Self.maxNameAttempts {
       let dir = folders.randomElement()!
-      let name = "MRL" + String((0..<5).map { _ in letters.randomElement()! }) + ".mp3"
+      let name = "MRL" + String((0..<Self.randomLetters).map { _ in letters.randomElement()! }) + ".mp3"
       let path = ":iPod_Control:Music:\(dir):\(name)"
       if !fm.fileExists(atPath: fileURL(path).path) { return path }
     }

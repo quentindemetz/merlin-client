@@ -37,7 +37,7 @@ public struct S3Error: LocalizedError, CustomStringConvertible {
     self.message = message
   }
 
-  public var isNotFound: Bool { status == 404 }
+  public var isNotFound: Bool { status == HTTPStatus.notFound }
   public var errorDescription: String? { message }
   public var description: String { message }
 }
@@ -58,7 +58,7 @@ public enum SigV4 {
   /// already set. `payloadHash` must also be sent as x-amz-content-sha256.
   public static func sign(_ req: inout URLRequest, credentials: AWSCredentials, region: String, payloadHash: String, date: Date = Date()) {
     let stamp = timestamp(date)
-    let day = String(stamp.prefix(8))
+    let day = String(stamp.prefix(while: { $0 != "T" }))
     req.setValue(stamp, forHTTPHeaderField: "x-amz-date")
     req.setValue(payloadHash, forHTTPHeaderField: "x-amz-content-sha256")
     let url = req.url!
@@ -128,6 +128,15 @@ public final class S3Client: ObjectStore, @unchecked Sendable {
   private let session: URLSession
   private let endpoint: URL?
 
+  /// In seconds: without any data, and for a whole file (6 hours).
+  private static let requestTimeout = 60.0
+  private static let transferTimeout = 21_600.0
+  /// S3's limit for one PUT.
+  private static let maxUploadSize = 5 << 30
+  private static let maxRetries = 2
+  /// Seconds before the first retry; the next ones wait longer.
+  private static let retryDelay = 3.0
+
   /// endpoint: another S3-compatible server (path-style), for tests.
   public init(bucket: String, region: String, credentials: AWSCredentials, endpoint: URL? = nil) {
     self.bucket = bucket
@@ -136,8 +145,8 @@ public final class S3Client: ObjectStore, @unchecked Sendable {
     self.endpoint = endpoint
     let config = URLSessionConfiguration.ephemeral
     config.requestCachePolicy = .reloadIgnoringLocalCacheData
-    config.timeoutIntervalForRequest = 60
-    config.timeoutIntervalForResource = 6 * 3600
+    config.timeoutIntervalForRequest = Self.requestTimeout
+    config.timeoutIntervalForResource = Self.transferTimeout
     session = URLSession(configuration: config)
   }
 
@@ -189,7 +198,7 @@ public final class S3Client: ObjectStore, @unchecked Sendable {
 
   public func put(_ file: URL, key: String, md5: Data, contentType: String, cancel: CancelToken?, progress: ((Int64) -> Void)?) throws {
     let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int64) ?? 0
-    guard size < 5 << 30 else { throw MerlinError("\(file.lastPathComponent) is over 5 GB, too big for a single upload") }
+    guard size < Self.maxUploadSize else { throw MerlinError("\(file.lastPathComponent) is over 5 GB, too big for a single upload") }
     try retrying(cancel) {
       let req = self.request("PUT", key, headers: ["Content-MD5": md5.base64EncodedString(), "Content-Type": contentType],
                              payloadHash: "UNSIGNED-PAYLOAD")
@@ -217,7 +226,7 @@ public final class S3Client: ObjectStore, @unchecked Sendable {
         }
       }
       let (file, res) = try self.wait(box, task, cancel) { progress?(task.countOfBytesReceived) }
-      if (res as? HTTPURLResponse)?.statusCode != 200 {
+      if (res as? HTTPURLResponse)?.statusCode != HTTPStatus.ok {
         let body = (try? Data(contentsOf: file)) ?? Data()
         try? FileManager.default.removeItem(at: file)
         try Self.check(res, body)
@@ -264,15 +273,15 @@ public final class S3Client: ObjectStore, @unchecked Sendable {
     while true {
       do {
         return try body()
-      } catch let error where attempt < 2 && (error is Transient || ((error as? S3Error)?.status ?? 0) >= 500) {
+      } catch let error where attempt < Self.maxRetries && (error is Transient || HTTPStatus.isServerError((error as? S3Error)?.status ?? 0)) {
         attempt += 1
-        try cancel.sleep(Double(attempt) * 3)
+        try cancel.sleep(Double(attempt) * Self.retryDelay)
       }
     }
   }
 
   static func check(_ response: URLResponse, _ body: Data) throws {
-    guard let res = response as? HTTPURLResponse, !(200..<300).contains(res.statusCode) else { return }
+    guard let res = response as? HTTPURLResponse, !HTTPStatus.isSuccess(res.statusCode) else { return }
     let fields = ErrorParser.parse(body)
     let code = fields["Code"] ?? "HTTP \(res.statusCode)"
     var message = fields["Message"] ?? HTTPURLResponse.localizedString(forStatusCode: res.statusCode)

@@ -44,7 +44,7 @@ extension IPodTransfer {
       }
     }
     var formats = device.coverFormats
-    if formats.isEmpty, let known = artwork?.fileList?.children.compactMap({ Self.knownFormats[Int($0.u32(16))] }) {
+    if formats.isEmpty, let known = artwork?.fileList?.children.compactMap({ Self.knownFormats[Int($0.u32(ArtworkLayout.MHIF.formatID))] }) {
       formats = known
     }
     guard !formats.isEmpty, artwork != nil || !covers.isEmpty else { return nil }

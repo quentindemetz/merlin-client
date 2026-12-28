@@ -54,11 +54,11 @@ public struct IPodSnapshot: Codable, Equatable, Identifiable, Sendable {
     let tracks = atoms.enumerated().map { i, t in
       Track(id: i, title: t.text(MHOD.title) ?? "(untitled)", artist: t.text(MHOD.artist), album: t.text(MHOD.album),
             albumArtist: t.text(MHOD.albumArtist), trackNumber: Int(t.trackNumber), discNumber: Int(t.discNumber),
-            durationMS: Int(t.u32(0x28)), size: Int(t.u32(0x24)), plays: Int(t.u32(0x50)), libraryID: sources[t.dbid])
+            durationMS: Int(t.u32(MHIT.duration)), size: Int(t.u32(MHIT.size)), plays: Int(t.playCount), libraryID: sources[t.dbid])
     }
     let byTrackID = Dictionary(atoms.enumerated().map { ($1.trackID, $0) }, uniquingKeysWith: { a, _ in a })
     let byDBID = Dictionary(atoms.enumerated().map { ($1.dbid, $0) }, uniquingKeysWith: { a, _ in a })
-    var playlists = (db.section(2)?.children.first?.children ?? []).filter { !$0.isMaster }.map { p in
+    var playlists = (db.section(MHSD.playlists)?.children.first?.children ?? []).filter { !$0.isMaster }.map { p in
       Playlist(name: p.text(MHOD.title) ?? "(untitled)",
                tracks: p.children.filter { $0.tag == "mhip" }.compactMap { byTrackID[$0.itemTrackID] })
     }

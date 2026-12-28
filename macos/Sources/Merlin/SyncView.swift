@@ -23,9 +23,9 @@ struct SyncView: View {
   private var start: some View {
     let speaker = app.currentSpeaker?.name ?? "your speaker"
     return ScrollView {
-      VStack(alignment: .leading, spacing: 20) {
-        HStack(spacing: 14) {
-          Image(systemName: "arrow.triangle.2.circlepath.circle.fill").font(.system(size: 44)).foregroundStyle(.tint)
+      VStack(alignment: .leading, spacing: Layout.Spacing.section) {
+        HStack(spacing: Layout.Spacing.header) {
+          Image(systemName: "arrow.triangle.2.circlepath.circle.fill").font(.system(size: Layout.Symbol.pageHeader)).foregroundStyle(.tint)
           VStack(alignment: .leading) {
             Text("Send your library to \(speaker)").font(.title2.bold())
             SpeakerPicker()
@@ -39,9 +39,9 @@ struct SyncView: View {
         }
 
         GroupBox {
-          VStack(alignment: .leading, spacing: 8) {
+          VStack(alignment: .leading, spacing: Layout.Spacing.small) {
             Toggle(isOn: $isolate) {
-              VStack(alignment: .leading, spacing: 2) {
+              VStack(alignment: .leading, spacing: Layout.Spacing.line) {
                 Text("Keep this Mac's other traffic away from the speaker")
                 Text(isolate
                   ? "Recommended. macOS asks for an administrator password once per session."
@@ -51,7 +51,7 @@ struct SyncView: View {
             }
             .toggleStyle(.switch)
             Toggle(isOn: $checkAll) {
-              VStack(alignment: .leading, spacing: 2) {
+              VStack(alignment: .leading, spacing: Layout.Spacing.line) {
                 Text("Check every file on the speaker")
                 Text("Slower. Only needed if something is missing or doesn't play on the speaker.")
                   .font(.caption).foregroundStyle(.secondary)
@@ -59,14 +59,14 @@ struct SyncView: View {
             }
             .toggleStyle(.switch)
           }
-          .padding(4)
+          .padding(Layout.Spacing.tight)
         }
 
         if app.locationStatus == .denied {
           GroupBox {
             HStack(alignment: .top) {
               Image(systemName: "location.slash").foregroundStyle(.orange)
-              VStack(alignment: .leading, spacing: 6) {
+              VStack(alignment: .leading, spacing: Layout.Spacing.snug) {
                 Text("Location Services are off for Merlin").bold()
                 Text("macOS only lets apps with Location access read Wi-Fi names. Without it, this Mac keeps trying to join the speaker and lets macOS pick your network back afterwards.")
                   .font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -75,22 +75,22 @@ struct SyncView: View {
                 }
               }
             }
-            .padding(4)
+            .padding(Layout.Spacing.tight)
           }
         }
 
         Button {
           Task { await app.startSync(isolate: isolate, checkAll: checkAll) }
         } label: {
-          Label("Start Transfer", systemImage: "play.fill").frame(minWidth: 160)
+          Label("Start Transfer", systemImage: "play.fill").frame(minWidth: Layout.Width.transferButton)
         }
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
         .keyboardShortcut(searching ? nil : .defaultAction)
         .disabled(app.settingID == nil || app.library == nil || app.syncSession?.isActive == true)
       }
-      .padding(28)
-      .frame(maxWidth: 640, alignment: .leading)
+      .padding(Layout.Spacing.page)
+      .frame(maxWidth: Layout.Width.page, alignment: .leading)
       .frame(maxWidth: .infinity)
     }
   }
@@ -132,7 +132,7 @@ struct SessionView: View {
   }
 
   private var statusRow: some View {
-    HStack(spacing: 12) {
+    HStack(spacing: Layout.Spacing.medium) {
       Group {
         switch session.state {
         case .running: ProgressView().controlSize(.small)
@@ -142,7 +142,7 @@ struct SessionView: View {
         }
       }
       .font(.title2)
-      VStack(alignment: .leading, spacing: 2) {
+      VStack(alignment: .leading, spacing: Layout.Spacing.line) {
         Text(title).font(.headline)
         if session.reporting {
           Text("Reconnecting and reporting to Merlin…").font(.caption).foregroundStyle(.secondary)
@@ -186,7 +186,7 @@ struct TransferProgress: View {
   }()
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 4) {
+    VStack(alignment: .leading, spacing: Layout.Spacing.tight) {
       ProgressView(value: min(max(progress.fraction, 0), 1))
       HStack {
         Text(detail).monospacedDigit()
@@ -227,32 +227,32 @@ struct SpeakerPrompt: View {
   let home: String?
 
   var body: some View {
-    VStack(spacing: 22) {
+    VStack(spacing: Layout.Spacing.steps) {
       Image(systemName: "wifi")
-        .font(.system(size: 64))
+        .font(.system(size: Layout.Symbol.prompt))
         .foregroundStyle(.tint)
         .symbolEffect(.variableColor.iterative, options: .repeating)
       Text("Switch on the speaker's Wi-Fi").font(.largeTitle.bold())
-      VStack(alignment: .leading, spacing: 10) {
+      VStack(alignment: .leading, spacing: Layout.Spacing.row) {
         step(1, "Switch the speaker on")
         step(2, "Press its Wifi / Transfert button")
       }
       Text("This Mac joins \(waiting.ssid) by itself as soon as it appears, and reconnects to \(home ?? "your usual network") when the transfer is over.")
         .multilineTextAlignment(.center)
         .foregroundStyle(.secondary)
-        .frame(maxWidth: 440)
-      HStack(spacing: 8) {
+        .frame(maxWidth: Layout.Width.steps)
+      HStack(spacing: Layout.Spacing.small) {
         ProgressView().controlSize(.small)
         Text(waiting.status).foregroundStyle(.secondary)
       }
     }
-    .padding(40)
+    .padding(Layout.Spacing.prompt)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
   private func step(_ n: Int, _ text: String) -> some View {
-    HStack(spacing: 12) {
-      Text("\(n)").font(.headline).frame(width: 28, height: 28).background(.tint.opacity(0.2), in: Circle())
+    HStack(spacing: Layout.Spacing.medium) {
+      Text("\(n)").font(.headline).frame(width: Layout.stepBadge, height: Layout.stepBadge).background(.tint.opacity(Layout.stepOpacity), in: Circle())
       Text(text).font(.title3)
     }
   }
@@ -264,7 +264,7 @@ struct LogView: View {
   var body: some View {
     ScrollViewReader { proxy in
       ScrollView {
-        LazyVStack(alignment: .leading, spacing: 1) {
+        LazyVStack(alignment: .leading, spacing: Layout.Spacing.hairline) {
           ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
             Text(line.isEmpty ? " " : line)
               .font(.system(.callout, design: .monospaced))

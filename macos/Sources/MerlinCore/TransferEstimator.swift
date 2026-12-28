@@ -8,7 +8,8 @@ import Foundation
 public struct TransferEstimator: Sendable {
   /// Measured on firmware 2.1.16 over 640 files: 0.74 s + 0.82 MB/s.
   public static let priorFixed = 0.74
-  public static let priorSecondsPerMB = 1 / 0.82
+  static let priorMBPerSecond = 0.82
+  public static let priorSecondsPerMB = 1 / priorMBPerSecond
   /// How many files' worth of evidence the prior is.
   static let priorWeight = 5.0
 
@@ -20,7 +21,7 @@ public struct TransferEstimator: Sendable {
 
   /// One file done: its size and the time it took.
   public mutating func record(bytes: Int, seconds: Double) {
-    let x = Double(bytes) / 1e6
+    let x = Double(bytes) / Double(Units.bytesPerMegabyte)
     n += 1; sx += x; sy += seconds; sxx += x * x; sxy += x * seconds
     samples += 1
   }
@@ -39,6 +40,6 @@ public struct TransferEstimator: Sendable {
 
   public func secondsLeft(files: Int, bytes: Int) -> Double {
     let (a, b) = model
-    return Double(max(files, 0)) * a + Double(max(bytes, 0)) / 1e6 * b
+    return Double(max(files, 0)) * a + Double(max(bytes, 0)) / Double(Units.bytesPerMegabyte) * b
   }
 }

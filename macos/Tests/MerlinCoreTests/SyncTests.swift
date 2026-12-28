@@ -451,7 +451,7 @@ final class SyncTests {
     #expect(abs(e.model.fixed - TransferEstimator.priorFixed) < 1e-9)
     // A speaker twice as slow on both counts: 1.5 s/file + 2.4 s/MB.
     for i in 0..<300 {
-      let bytes = i % 3 == 0 ? 10_000_000 : 10_000 // covers and tracks mixed
+      let bytes = i.isMultiple(of: 3) ? 10_000_000 : 10_000 // covers and tracks mixed
       e.record(bytes: bytes, seconds: 1.5 + 2.4 * Double(bytes) / 1e6)
     }
     #expect(abs(e.model.fixed - 1.5) < 0.05)

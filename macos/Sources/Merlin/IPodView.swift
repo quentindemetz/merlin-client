@@ -43,7 +43,7 @@ final class IPodSession {
                                               cancel: cancel, say: { log.line($0) })
           log.line("\(content.items.count) track(s) in \(content.folders.count) folder(s) from your library")
           if !content.missing.isEmpty {
-            log.line("warning: \(content.missing.count) track(s) missing from the library folder, skipped: \(content.missing.prefix(5).joined(separator: ", "))\(content.missing.count > 5 ? "…" : "")")
+            log.line("warning: \(content.missing.count) track(s) missing from the library folder, skipped: \(content.missing.prefix(NamesListed.missingTracks).joined(separator: ", "))\(content.missing.count > NamesListed.missingTracks ? "…" : "")")
           }
           log.line("Copying to \(device.volumeName)…")
           let s = try transfer.run(content)
@@ -79,7 +79,7 @@ final class IPodSession {
   private func scheduleRefresh() {
     guard !refreshPending else { return }
     refreshPending = true
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+    DispatchQueue.main.asyncAfter(deadline: .now() + Delay.refresh) { [weak self] in
       self?.refreshPending = false
       self?.refresh()
     }
@@ -150,7 +150,7 @@ struct IPodStartView: View {
 
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: 20) {
+      VStack(alignment: .leading, spacing: Layout.Spacing.section) {
         if let device {
           header(device)
           Text("Copies the folders checked below. Each folder becomes an album and a playlist, under the genre “Merlin”; tracks without an artist get their section as artist. Your music already on the iPod stays.")
@@ -165,11 +165,11 @@ struct IPodStartView: View {
                    "If Finder syncs this iPod with the Music app, it may remove what Merlin copied. Select the iPod in Finder and choose to manage music manually.")
           }
 
-          HStack(spacing: 12) {
+          HStack(spacing: Layout.Spacing.medium) {
             Button {
               app.startIPod(device, job: .copy)
             } label: {
-              Label("Copy to iPod", systemImage: "arrow.down.to.line").frame(minWidth: 140)
+              Label("Copy to iPod", systemImage: "arrow.down.to.line").frame(minWidth: Layout.Width.copyButton)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
@@ -191,8 +191,8 @@ struct IPodStartView: View {
           }
         }
       }
-      .padding(28)
-      .frame(maxWidth: 640, alignment: .leading)
+      .padding(Layout.Spacing.page)
+      .frame(maxWidth: Layout.Width.page, alignment: .leading)
       .frame(maxWidth: .infinity)
     }
     .task(id: [device?.id ?? "", String(app.ipodVersion)]) {
@@ -203,9 +203,9 @@ struct IPodStartView: View {
   }
 
   private func header(_ device: IPodDevice) -> some View {
-    HStack(spacing: 14) {
-      Image(systemName: "ipod").font(.system(size: 44)).foregroundStyle(.tint)
-      VStack(alignment: .leading, spacing: 2) {
+    HStack(spacing: Layout.Spacing.header) {
+      Image(systemName: "ipod").font(.system(size: Layout.Symbol.pageHeader)).foregroundStyle(.tint)
+      VStack(alignment: .leading, spacing: Layout.Spacing.line) {
         if app.ipods.count > 1 {
           Picker("iPod", selection: Binding(get: { device.id }, set: { selected = $0 })) {
             ForEach(app.ipods) { Text($0.volumeName).tag($0.id) }
@@ -232,15 +232,15 @@ struct IPodStartView: View {
 
   private func notice(_ symbol: String, _ color: Color, _ title: String, _ text: String) -> some View {
     GroupBox {
-      HStack(alignment: .top, spacing: 10) {
+      HStack(alignment: .top, spacing: Layout.Spacing.row) {
         Image(systemName: symbol).foregroundStyle(color)
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Layout.Spacing.tight) {
           Text(title).bold()
           Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
         }
         Spacer(minLength: 0)
       }
-      .padding(4)
+      .padding(Layout.Spacing.tight)
     }
   }
 }
@@ -251,7 +251,7 @@ struct IPodSessionView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      HStack(spacing: 12) {
+      HStack(spacing: Layout.Spacing.medium) {
         Group {
           switch session.state {
           case .running: ProgressView().controlSize(.small)
@@ -261,7 +261,7 @@ struct IPodSessionView: View {
           }
         }
         .font(.title2)
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Layout.Spacing.line) {
           Text(title).font(.headline)
           if let detail = session.state == .failed ? session.errorMessage : session.outcome {
             Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -310,12 +310,12 @@ struct NoIPodView: View {
         ContentUnavailableView {
           Label("\(ipod.name) isn't mounted", systemImage: "ipod")
         } description: {
-          VStack(alignment: .leading, spacing: 8) {
+          VStack(alignment: .leading, spacing: Layout.Spacing.small) {
             Text("Your iPod is plugged in and has a disk, but it isn't mounted. Usually Finder took it: its device service unmounts an iPod a few seconds after it mounts, unless disk use is on.")
             Text("In Finder, select the iPod in the sidebar and, under Options, turn on “Enable disk use” and “Manually manage music”, then click Apply.")
           }
           .multilineTextAlignment(.leading)
-          .frame(maxWidth: 520)
+          .frame(maxWidth: Layout.Width.explanation)
         } actions: {
           Button(mounting ? "Mounting…" : "Mount iPod") { mount(ipod) }
             .buttonStyle(.borderedProminent)
@@ -325,7 +325,7 @@ struct NoIPodView: View {
         ContentUnavailableView {
           Label("\(ipod.name) is plugged in, but has no disk", systemImage: "exclamationmark.triangle")
         } description: {
-          VStack(alignment: .leading, spacing: 8) {
+          VStack(alignment: .leading, spacing: Layout.Spacing.small) {
             Text("macOS sees the iPod on USB, but its disk isn't available. Try, in order:")
             Text("1. In Finder, select the iPod in the sidebar and, under Options, turn on “Enable disk use” and “Manually manage music”, then click Apply. Without it, Finder's device service unmounts and releases the iPod a few seconds after it mounts.")
             Text("2. Unplug the iPod and plug it back in, directly into this Mac rather than through a hub.")
@@ -333,7 +333,7 @@ struct NoIPodView: View {
             Text("4. If it still doesn't appear (or the iPod clicks or shows a sad face), its hard drive may be failing.")
           }
           .multilineTextAlignment(.leading)
-          .frame(maxWidth: 520)
+          .frame(maxWidth: Layout.Width.explanation)
         }
       } else if !app.ipodSnapshots.isEmpty {
         IPodContentsView()

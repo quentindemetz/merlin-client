@@ -80,6 +80,8 @@ public final class PurchaseImporter: @unchecked Sendable {
   /// Titles Merlin lets wait for one speaker's next sync.
   static let titleCap = 120
   static let batchSize = 100
+  /// How many episodes one selection request changes.
+  private static let selectionBatch = 40
   static let note = "Merlin for Mac: fetched protected audio for its library; the speaker was not contacted"
 
   private let library: MediaLibrary
@@ -195,7 +197,7 @@ public final class PurchaseImporter: @unchecked Sendable {
       let toAdd = chunk.filter { state[$0.id] != .pendingAdd }.map(\.id)
       if !toAdd.isEmpty {
         do { _ = try source.selectContents(toAdd, add: true, setting: speaker.id) } catch let e as BackendError {
-          if e.status == 409 && chunk.count > 1 { // not enough room for all of them: half at a time
+          if e.status == HTTPStatus.conflict && chunk.count > 1 { // not enough room for all of them: half at a time
             let half = chunk.count / 2
             queue.insert(contentsOf: [Array(chunk[..<half]), Array(chunk[half...])], at: 0)
             continue
@@ -219,9 +221,9 @@ public final class PurchaseImporter: @unchecked Sendable {
       return
     }
     let parked = now.filter { $0.value == .pendingAdd }.map(\.key).sorted()
-    for ids in parked.chunks(40) { _ = try source.cancelSelections(ids, setting: speaker.id) }
+    for ids in parked.chunks(Self.selectionBatch) { _ = try source.cancelSelections(ids, setting: speaker.id) }
     defer {
-      for ids in parked.chunks(40) {
+      for ids in parked.chunks(Self.selectionBatch) {
         do { _ = try source.selectContents(ids, add: true, setting: speaker.id) } catch {
           say("warning: couldn't put \(ids.count) waiting episode(s) back on \(speaker.name): \(error.userMessage)")
         }
@@ -298,7 +300,7 @@ public final class PurchaseImporter: @unchecked Sendable {
         r.done.insert(p.id)
       } catch let e as CancellationError {
         throw e
-      } catch let e as BackendError where e.status == 403 && r.added == 0 && r.skipped == 0 {
+      } catch let e as BackendError where e.status == HTTPStatus.forbidden && r.added == 0 && r.skipped == 0 {
         throw MerlinError("Merlin refused \(speaker.name)'s download links too (\(e.userMessage))")
       } catch {
         r.failed.append(p.title)

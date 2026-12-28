@@ -460,10 +460,11 @@ final class StubCatalog: CatalogSource {
       try lib.importFile(src, into: .folder(f.id), media: TaggedMedia())
     }
     let covers = dir.appendingPathComponent("c")
-    var first: JSONObject = ["playlistText": """
+    let playlistText = """
     [{"uuid":"sec-h","title":"Histoires","child":[]},{"uuid":"sec-l","title":"Langues","child":[]},
      {"uuid":"fav","title":"Merlin_favorite","favorite":1,"child":[]}]
-    """, "fileList": [
+    """
+    var first: JSONObject = ["playlistText": playlistText, "fileList": [
       ["type": "image", "filename": "sec-h.jpg", "url": "https://cdn/sec-h.jpg"],
       ["type": "image", "filename": "sec-l.jpg", "url": "https://cdn/sec-l.jpg"],
     ]]

@@ -76,7 +76,7 @@ struct IPodContentsView: View {
       } else {
         HSplitView {
           VStack(spacing: 0) {
-            SearchField(prompt: "Search this iPod", text: $searchText).padding(10)
+            SearchField(prompt: "Search this iPod", text: $searchText).padding(Layout.Spacing.row)
             Divider()
             List(selection: Binding(get: { current.id }, set: { selectedGroup = $0 })) {
               row(all)
@@ -84,8 +84,8 @@ struct IPodContentsView: View {
               if !playlists.isEmpty { Section("Playlists") { ForEach(playlists) { row($0) } } }
             }
           }
-          .frame(minWidth: 200, idealWidth: 240, maxWidth: 340)
-          tracks(current, query: query).frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+          .frame(minWidth: Layout.Width.listMin, idealWidth: Layout.Width.listIdeal, maxWidth: Layout.Width.listMax)
+          tracks(current, query: query).frame(minWidth: Layout.Width.contentMin, maxWidth: .infinity, maxHeight: .infinity)
         }
       }
     }
@@ -96,11 +96,11 @@ struct IPodContentsView: View {
     let _ = app.libraryVersion
     let changes = app.library.map(snapshot.changes)
     return ScrollView {
-      VStack(alignment: .leading, spacing: 20) {
+      VStack(alignment: .leading, spacing: Layout.Spacing.section) {
         Text("Check the library folders this iPod should have. Your choice is saved now and applied the next time you connect the iPod and click Copy to iPod. Your own music on it stays.")
           .fixedSize(horizontal: false, vertical: true)
         if let changes {
-          VStack(alignment: .leading, spacing: 4) {
+          VStack(alignment: .leading, spacing: Layout.Spacing.tight) {
             Label(changes.isEmpty ? "No tracks to add or remove"
                     : "Next copy: \(changes.added.count) track(s) to add, \(changes.removed.count) to remove",
                   systemImage: changes.isEmpty ? "checkmark.circle" : "arrow.triangle.2.circlepath")
@@ -112,8 +112,8 @@ struct IPodContentsView: View {
         }
         SyncSelection(target: IPodContent.target(syncID: snapshot.id))
       }
-      .padding(28)
-      .frame(maxWidth: 640, alignment: .leading)
+      .padding(Layout.Spacing.page)
+      .frame(maxWidth: Layout.Width.page, alignment: .leading)
       .frame(maxWidth: .infinity)
     }
     .frame(maxHeight: .infinity)
@@ -126,9 +126,9 @@ struct IPodContentsView: View {
   }
 
   private func header(_ snapshot: IPodSnapshot) -> some View {
-    HStack(spacing: 14) {
-      Image(systemName: "ipod").font(.system(size: 36)).foregroundStyle(.tint)
-      VStack(alignment: .leading, spacing: 2) {
+    HStack(spacing: Layout.Spacing.header) {
+      Image(systemName: "ipod").font(.system(size: Layout.Symbol.deviceHeader)).foregroundStyle(.tint)
+      VStack(alignment: .leading, spacing: Layout.Spacing.line) {
         if app.ipodSnapshots.count > 1 {
           Picker("iPod", selection: Binding(get: { snapshot.id }, set: { selectedIPod = $0; selectedGroup = nil })) {
             ForEach(app.ipodSnapshots) { Text($0.name).tag($0.id) }
@@ -144,14 +144,14 @@ struct IPodContentsView: View {
       if app.ipods.contains(where: { $0.syncID == snapshot.id }) {
         Label("Connected", systemImage: "cable.connector").font(.callout).foregroundStyle(.secondary)
       } else {
-        VStack(alignment: .trailing, spacing: 2) {
+        VStack(alignment: .trailing, spacing: Layout.Spacing.line) {
           Text("Not connected").font(.callout)
           Text("As of \(snapshot.date.formatted(date: .abbreviated, time: .shortened))").font(.caption)
         }
         .foregroundStyle(.secondary)
       }
     }
-    .padding(12)
+    .padding(Layout.Spacing.medium)
   }
 
   private func details(_ s: IPodSnapshot) -> String {
@@ -161,16 +161,16 @@ struct IPodContentsView: View {
   }
 
   private func row(_ g: Group) -> some View {
-    HStack(spacing: 10) {
-      LocalCover(url: g.id.hasPrefix("album:") ? g.tracks.lazy.compactMap(cover).first : nil, symbol: g.symbol, size: 32,
+    HStack(spacing: Layout.Spacing.row) {
+      LocalCover(url: g.id.hasPrefix("album:") ? g.tracks.lazy.compactMap(cover).first : nil, symbol: g.symbol, size: Layout.Cover.album,
                  version: app.libraryVersion)
-      VStack(alignment: .leading, spacing: 2) {
+      VStack(alignment: .leading, spacing: Layout.Spacing.line) {
         Text(g.name).lineLimit(2)
         Text([g.detail, "\(g.tracks.count) track\(g.tracks.count == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " · "))
           .font(.caption).foregroundStyle(.secondary).lineLimit(1)
       }
     }
-    .padding(.vertical, 2)
+    .padding(.vertical, Layout.Spacing.line)
     .tag(g.id)
   }
 
@@ -180,28 +180,28 @@ struct IPodContentsView: View {
       if query.isEmpty { ContentUnavailableView("Empty playlist", systemImage: "music.note.list") } else { ContentUnavailableView.search(text: query) }
     } else {
       VStack(alignment: .leading, spacing: 0) {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Layout.Spacing.tight) {
           Text(g.name).font(.title2.bold()).lineLimit(2)
-          Text([g.detail, "\(g.tracks.count) track(s)", CatalogFormat.duration(g.tracks.reduce(0) { $0 + $1.durationMS } / 1000),
+          Text([g.detail, "\(g.tracks.count) track(s)", CatalogFormat.duration(g.tracks.reduce(0) { $0 + $1.durationMS } / Units.millisecondsPerSecond),
                 bytes(g.tracks.reduce(0) { $0 + Int64($1.size) })].compactMap { $0 }.joined(separator: " · "))
             .foregroundStyle(.secondary)
         }
-        .padding(12)
+        .padding(Layout.Spacing.medium)
         Divider()
         Table(g.tracks.enumerated().map { Row(id: $0, track: $1) }) {
-          TableColumn("#") { r in Text("\(r.id + 1)").foregroundStyle(.secondary).monospacedDigit() }.width(36)
+          TableColumn("#") { r in Text("\(r.id + 1)").foregroundStyle(.secondary).monospacedDigit() }.width(Layout.Width.position)
           TableColumn("Title") { r in
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: Layout.Spacing.hairline) {
               Text(r.track.title).lineLimit(1)
               Text([r.track.artist, r.track.album].compactMap { $0 }.joined(separator: " · "))
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
           }
-          TableColumn("Plays") { r in Text(r.track.plays > 0 ? "\(r.track.plays)" : "").monospacedDigit().foregroundStyle(.secondary) }.width(44)
+          TableColumn("Plays") { r in Text(r.track.plays > 0 ? "\(r.track.plays)" : "").monospacedDigit().foregroundStyle(.secondary) }.width(Layout.Width.plays)
           TableColumn("Time") { r in
-            Text(CatalogFormat.duration(r.track.durationMS / 1000) ?? "").monospacedDigit().foregroundStyle(.secondary)
+            Text(CatalogFormat.duration(r.track.durationMS / Units.millisecondsPerSecond) ?? "").monospacedDigit().foregroundStyle(.secondary)
           }
-          .width(56)
+          .width(Layout.Width.time)
         }
       }
     }

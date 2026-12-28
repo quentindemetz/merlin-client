@@ -41,17 +41,17 @@ struct SyncSelection: View {
             Button("None") { app.edit("Selection") { try $0.setIncluded(false, folders: listed.map(\.id), target: target) } }
               .help(found == nil ? "Uncheck every folder" : "Uncheck the folders found")
           }
-          .padding(.bottom, 8)
+          .padding(.bottom, Layout.Spacing.small)
           if folders.isEmpty {
             Text("Your library is empty: download episodes from the catalog or import files first.")
               .foregroundStyle(.secondary)
-              .padding(.vertical, 6)
+              .padding(.vertical, Layout.Spacing.snug)
           } else {
             SearchField(prompt: "Search the library", text: $searchText, focus: searchFocus)
-              .padding(.bottom, 8)
+              .padding(.bottom, Layout.Spacing.small)
             Divider()
             if listed.isEmpty {
-              Text("No folder or track matches “\(query)”.").foregroundStyle(.secondary).padding(.vertical, 6)
+              Text("No folder or track matches “\(query)”.").foregroundStyle(.secondary).padding(.vertical, Layout.Spacing.snug)
             }
             ScrollView {
               LazyVStack(alignment: .leading, spacing: 0) {
@@ -60,8 +60,8 @@ struct SyncSelection: View {
                   Toggle(isOn: Binding(get: { !excluded.contains(f.id) }, set: { on in
                     app.edit("Selection") { try $0.setIncluded(on, folders: [f.id], target: target) }
                   })) {
-                    HStack(spacing: 8) {
-                      LocalCover(url: f.cover.map(library.url), symbol: "folder", size: 24, version: app.libraryVersion)
+                    HStack(spacing: Layout.Spacing.small) {
+                      LocalCover(url: f.cover.map(library.url), symbol: "folder", size: Layout.Cover.checklist, version: app.libraryVersion)
                       Text(f.title).lineLimit(1)
                       Text(f.section).font(.caption).foregroundStyle(.secondary)
                       if let m = matches[f.id], m < n {
@@ -74,14 +74,14 @@ struct SyncSelection: View {
                   }
                   .toggleStyle(.checkbox)
                   .disabled(n == 0)
-                  .padding(.vertical, 4)
+                  .padding(.vertical, Layout.Spacing.tight)
                 }
               }
             }
-            .frame(minHeight: listed.isEmpty ? 0 : 120, maxHeight: 280)
+            .frame(minHeight: listed.isEmpty ? 0 : Layout.Height.checklistMin, maxHeight: Layout.Height.checklistMax)
           }
         }
-        .padding(4)
+        .padding(Layout.Spacing.tight)
       } label: {
         Text("What to send")
       }

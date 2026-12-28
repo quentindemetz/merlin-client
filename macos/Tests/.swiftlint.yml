@@ -1,0 +1,5 @@
+# Tests compare with literal values, and may crash when their set-up fails.
+disabled_rules:
+  - force_cast
+  - force_try
+  - no_magic_numbers

@@ -35,6 +35,11 @@ public protocol PrivilegedLauncher {
 public final class Isolation: TrafficFilter, @unchecked Sendable {
   public static let anchor = "com.apple/merlin"
   static let replyTimeout = 15.0
+  private static let helperStartTimeout = 20.0
+  /// Lets the helper read a command before its FIFO closes.
+  private static let helperReadDelay = 0.1
+  private static let pollInterval = 0.2
+  private static let replyBufferSize = 4096
 
   /// $1 = rules, $2 = pfctl path, $3 = command FIFO, $4 = reply FIFO.
   static let helperScript = #"""
@@ -130,7 +135,7 @@ public final class Isolation: TrafficFilter, @unchecked Sendable {
       pipeDir = dir
       do {
         try launcher.launch(script: Self.helperScript, args: [rules, pfctl, cmdPath, replyPath])
-        let said = try readReply(until: "__READY__", timeout: 20)
+        let said = try readReply(until: "__READY__", timeout: Self.helperStartTimeout)
         _ = said
       } catch {
         shutdownHelper()
@@ -180,7 +185,7 @@ public final class Isolation: TrafficFilter, @unchecked Sendable {
     lock.withLock {
       if cmdFD >= 0 {
         _ = "quit\n".withCString { write(cmdFD, $0, strlen($0)) }
-        Thread.sleep(forTimeInterval: 0.1) // let the helper read it before we close
+        Thread.sleep(forTimeInterval: Self.helperReadDelay) // let the helper read it before we close
         close(cmdFD)
       }
       if replyFD >= 0 { close(replyFD) }
@@ -213,7 +218,7 @@ public final class Isolation: TrafficFilter, @unchecked Sendable {
     var output = ""
     let deadline = monotonic() + timeout
     while true {
-      while let nl = replyBuffer.firstIndex(of: 0x0A) {
+      while let nl = replyBuffer.firstIndex(of: UInt8(ascii: "\n")) {
         let line = String(decoding: replyBuffer[..<nl], as: UTF8.self)
         replyBuffer.removeFirst(nl + 1)
         if line.hasPrefix(marker) { return output }
@@ -223,8 +228,8 @@ public final class Isolation: TrafficFilter, @unchecked Sendable {
       let left = deadline - monotonic()
       guard left > 0 else { throw MerlinError("traffic filter helper did not answer") }
       var pfd = pollfd(fd: replyFD, events: Int16(POLLIN), revents: 0)
-      if poll(&pfd, 1, Int32(min(left, 0.2) * 1000) + 1) > 0 {
-        var buf = [UInt8](repeating: 0, count: 4096)
+      if poll(&pfd, 1, pollMilliseconds(min(left, Self.pollInterval))) > 0 {
+        var buf = [UInt8](repeating: 0, count: Self.replyBufferSize)
         let n = read(replyFD, &buf, buf.count)
         if n > 0 { replyBuffer += buf[0..<n] }
       }

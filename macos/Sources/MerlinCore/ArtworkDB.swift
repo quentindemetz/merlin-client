@@ -35,28 +35,35 @@ public struct ArtworkFormat: Hashable, Sendable {
   }
 
   var rowPixels: Int {
-    let align = rowAlignment / 2
-    guard align > 0, width % align != 0 else { return width }
+    let align = rowAlignment / RGB565.bytesPerPixel
+    guard align > 0, !width.isMultiple(of: align) else { return width }
     return width + align - width % align
   }
 
-  var byteSize: Int { rowPixels * height * 2 }
+  var byteSize: Int { rowPixels * height * RGB565.bytesPerPixel }
 
-  static let photo = [ArtworkFormat(id: 1017, width: 56, height: 56), ArtworkFormat(id: 1016, width: 140, height: 140)]
-  static let nano = [ArtworkFormat(id: 1031, width: 42, height: 42), ArtworkFormat(id: 1027, width: 100, height: 100)]
-  static let video = [ArtworkFormat(id: 1028, width: 100, height: 100), ArtworkFormat(id: 1029, width: 200, height: 200)]
-  static let classic = [ArtworkFormat(id: 1061, width: 56, height: 56), ArtworkFormat(id: 1055, width: 128, height: 128),
-                        ArtworkFormat(id: 1068, width: 128, height: 128), ArtworkFormat(id: 1060, width: 320, height: 320)]
-  static let nano4 = [ArtworkFormat(id: 1055, width: 128, height: 128), ArtworkFormat(id: 1068, width: 128, height: 128),
-                      ArtworkFormat(id: 1071, width: 240, height: 240), ArtworkFormat(id: 1074, width: 50, height: 50),
-                      ArtworkFormat(id: 1078, width: 80, height: 80), ArtworkFormat(id: 1084, width: 240, height: 240)]
+  // swiftlint:disable no_magic_numbers
+  // Apple's ids and sizes, from the artwork tables of itdb_device.c.
+  static let photo = [square(1017, 56), square(1016, 140)]
+  static let nano = [square(1031, 42), square(1027, 100)]
+  static let video = [square(1028, 100), square(1029, 200)]
+  static let classic = [square(1061, 56), square(1055, 128), square(1068, 128), square(1060, 320)]
+  static let nano4 = [square(1055, 128), square(1068, 128), square(1071, 240), square(1074, 50), square(1078, 80), square(1084, 240)]
+  // swiftlint:enable no_magic_numbers
+
+  private static func square(_ id: Int, _ side: Int) -> ArtworkFormat { ArtworkFormat(id: id, width: side, height: side) }
+
+  /// "L565" in hexadecimal.
+  private static let rgb565LittleEndian = "4C353635"
+  /// What AlignRowBytes means, without a RowBytesAlignment.
+  private static let defaultRowAlignment = 4
 
   /// SysInfoExtended's AlbumArt entries in RGB565 LE ("L565").
   static func fromSysInfoExtended(_ list: [[String: Any]]) -> [ArtworkFormat] {
     list.compactMap { d in
-      guard (d["PixelFormat"] as? String)?.uppercased() == "4C353635",
+      guard (d["PixelFormat"] as? String)?.uppercased() == rgb565LittleEndian,
             let id = d["FormatId"] as? Int, let w = d["RenderWidth"] as? Int, let h = d["RenderHeight"] as? Int else { return nil }
-      let align = (d["RowBytesAlignment"] as? Int) ?? ((d["AlignRowBytes"] as? Bool) == true ? 4 : 0)
+      let align = (d["RowBytesAlignment"] as? Int) ?? ((d["AlignRowBytes"] as? Bool) == true ? defaultRowAlignment : 0)
       return ArtworkFormat(id: id, width: w, height: h, rowAlignment: align)
     }
   }
@@ -100,9 +107,10 @@ enum CoverRenderer {
     var sw = f.width, sh = f.height
     if ws < hs { sh = min(Int((ih * ws).rounded(.up)), f.height) } else if ws > hs { sw = min(Int((iw * hs).rounded(.up)), f.width) }
 
-    var rgba = [UInt8](repeating: 0, count: sw * sh * 4)
+    var rgba = [UInt8](repeating: 0, count: sw * sh * RGBA.bytesPerPixel)
     let drawn: Bool = rgba.withUnsafeMutableBytes { buf in
-      guard let ctx = CGContext(data: buf.baseAddress, width: sw, height: sh, bitsPerComponent: 8, bytesPerRow: sw * 4,
+      guard let ctx = CGContext(data: buf.baseAddress, width: sw, height: sh, bitsPerComponent: RGBA.bitsPerComponent,
+                                bytesPerRow: sw * RGBA.bytesPerPixel,
                                 space: CGColorSpaceCreateDeviceRGB(),
                                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
       ctx.interpolationQuality = .high
@@ -116,18 +124,72 @@ enum CoverRenderer {
     var out = [UInt8](repeating: 0, count: f.byteSize) // black = 0x0000
     for y in 0..<sh {
       for x in 0..<sw {
-        let p = (y * sw + x) * 4
-        let v = UInt16(rgba[p] >> 3) << 11 | UInt16(rgba[p + 1] >> 2) << 5 | UInt16(rgba[p + 2] >> 3)
-        let o = ((y + vpad) * row + x + hpad) * 2
-        out[o] = UInt8(v & 0xFF)
-        out[o + 1] = UInt8(v >> 8)
+        let p = (y * sw + x) * RGBA.bytesPerPixel
+        let v = RGB565.pack(red: rgba[p], green: rgba[p + 1], blue: rgba[p + 2])
+        let o = ((y + vpad) * row + x + hpad) * RGB565.bytesPerPixel
+        Bytes.put16(&out, o, v)
       }
     }
     return Thumbnail(format: f, pixels: out, width: sw, height: sh, hpad: hpad, vpad: vpad)
   }
 }
 
+/// Where the fields are in the ArtworkDB's records, and the lengths of the
+/// headers Merlin writes.
+enum ArtworkLayout {
+  enum MHFD {
+    static let header = 0x84
+    static let nextID = 28
+    /// iTunes 7 wipes the database if it's 1.
+    static let unknown2: UInt32 = 2
+    static let unknown0x30: UInt8 = 2
+  }
+
+  enum MHSD {
+    static let header = 0x60
+    static let images: UInt16 = 1
+    static let albums: UInt16 = 2
+    static let files: UInt16 = 3
+  }
+
+  static let listHeader = 0x5C
+
+  /// A thumbnail format.
+  enum MHIF {
+    static let header = 0x7C
+    static let formatID = 16
+  }
+
+  /// An image.
+  enum MHII {
+    static let header = 0x98
+    static let id = 16
+    static let songID = 20
+    /// The first id libgpod gives.
+    static let firstID: UInt32 = 0x64
+  }
+
+  /// A thumbnail: its place in an .ithmb file.
+  enum MHNI {
+    static let header = 0x4C
+  }
+
+  enum MHOD {
+    static let header = 24
+    static let location: UInt16 = 2
+    static let fileName: UInt16 = 3
+    // A file name's: header, then length, encoding and the string.
+    static let nameLength = 24
+    static let nameEncoding = 28
+    static let name = 36
+    static let utf16: UInt8 = 2
+    static let alignment = 4
+  }
+}
+
 final class ArtworkDB {
+  private typealias Layout = ArtworkLayout
+
   let root: Atom
 
   init(data: Data) throws {
@@ -138,16 +200,17 @@ final class ArtworkDB {
   /// write_mhfd for an iPod without artwork yet.
   init(formats: [ArtworkFormat]) {
     var w = ByteWriter()
-    w.tag("mhfd"); w.u32(0x84); w.u32(0); w.u32(0)
-    w.u32(2)          // unknown2: 2 (iTunes 7 wipes the database if 1)
-    w.u32(3)          // children
+    let sections = [(Layout.MHSD.images, "mhli"), (Layout.MHSD.albums, "mhla"), (Layout.MHSD.files, "mhlf")]
+    w.tag("mhfd"); w.u32(Layout.MHFD.header); w.u32(0); w.u32(0)
+    w.u32(Layout.MHFD.unknown2)
+    w.u32(sections.count)
     w.u32(0)
     w.u32(0)          // next id
     w.u64(0); w.u64(0)
-    w.u8(2); w.u8(0); w.u8(0); w.u8(0)
-    w.bytes += [UInt8](repeating: 0, count: 0x84 - w.bytes.count)
+    w.u8(Layout.MHFD.unknown0x30)
+    w.pad(to: Layout.MHFD.header)
     root = Atom(tag: "mhfd", header: w.bytes)
-    for (index, list) in [(1, "mhli"), (2, "mhla"), (3, "mhlf")] {
+    for (index, list) in sections {
       root.children.append(Self.mhsd(index, Self.list(list)))
     }
     for f in formats { fileList?.children.append(Self.mhif(f)) }
@@ -155,43 +218,39 @@ final class ArtworkDB {
 
   func data() -> Data { Data(root.bytes) }
 
-  func section(_ index: UInt16) -> Atom? { root.children.first { $0.tag == "mhsd" && $0.u16(12) == index } }
-  var imageList: Atom? { section(1)?.children.first { $0.tag == "mhli" } }
-  var fileList: Atom? { section(3)?.children.first { $0.tag == "mhlf" } }
+  func section(_ index: UInt16) -> Atom? { root.children.first { $0.tag == "mhsd" && $0.u16(Chunk.type) == index } }
+  var imageList: Atom? { section(Layout.MHSD.images)?.children.first { $0.tag == "mhli" } }
+  var fileList: Atom? { section(Layout.MHSD.files)?.children.first { $0.tag == "mhlf" } }
 
   var images: [Atom] { imageList?.children ?? [] }
 
-  static func songID(_ mhii: Atom) -> UInt64 { mhii.u64(20) }
-  static func imageID(_ mhii: Atom) -> UInt32 { mhii.u32(16) }
+  static func songID(_ mhii: Atom) -> UInt64 { mhii.u64(Layout.MHII.songID) }
+  static func imageID(_ mhii: Atom) -> UInt32 { mhii.u32(Layout.MHII.id) }
 
   /// The .ithmb files an image's thumbnails are in (":F1028_1.ithmb" -> "F1028_1.ithmb").
   static func files(_ mhii: Atom) -> [String] {
     mhii.children.compactMap { mhod in
-      guard mhod.tag == "mhod", mhod.u16(12) == 2, mhod.payload.count >= 12 else { return nil }
+      guard mhod.tag == "mhod", mhod.u16(Chunk.type) == Layout.MHOD.location, mhod.payload.count >= Chunk.minimumHeader else { return nil }
       let p = mhod.payload
-      let hlen = Int(Bytes.u32(p, 4))
-      let o = hlen // the mhod 3 inside the mhni
-      guard o + 36 <= p.count, AtomParser.tag(p, o) == "mhod" else { return nil }
-      let len = Int(Bytes.u32(p, o + 24))
-      guard o + 36 + len <= p.count else { return nil }
-      let raw = Array(p[(o + 36)..<(o + 36 + len)])
-      let name: String
-      if p[o + 28] == 2 {
-        name = String(decoding: stride(from: 0, to: raw.count - 1, by: 2).map { UInt16(raw[$0]) | UInt16(raw[$0 + 1]) << 8 }, as: UTF16.self)
-      } else {
-        name = String(decoding: raw, as: UTF8.self)
-      }
+      let o = Int(Bytes.u32(p, Chunk.headerLength)) // the mhod 3 inside the mhni
+      let start = o + Layout.MHOD.name
+      guard start <= p.count, AtomParser.tag(p, o) == "mhod" else { return nil }
+      let end = start + Int(Bytes.u32(p, o + Layout.MHOD.nameLength))
+      guard end <= p.count else { return nil }
+      let raw = Array(p[start..<end])
+      let name = p[o + Layout.MHOD.nameEncoding] == Layout.MHOD.utf16
+        ? MerlinCore.MHOD.string(utf16: raw) : String(decoding: raw, as: UTF8.self)
       return name.split(separator: ":").last.map(String.init)
     }
   }
 
   func ensureFormats(_ formats: [ArtworkFormat]) {
     guard let list = fileList else { return }
-    let have = Set(list.children.map { Int($0.u32(16)) })
+    let have = Set(list.children.map { Int($0.u32(Layout.MHIF.formatID)) })
     for f in formats where !have.contains(f.id) { list.children.append(Self.mhif(f)) }
   }
 
-  /// Puts images in track order and numbers them from 0x64, like libgpod;
+  /// Puts images in track order and numbers them like libgpod;
   /// returns old id -> new id so the tracks' links can follow.
   func renumber(trackOrder: [(dbid: UInt64, link: UInt32)]) -> [UInt32: UInt32] {
     guard let list = imageList else { return [:] }
@@ -206,36 +265,37 @@ final class ArtworkDB {
     }
     list.children = keyed.sorted { ($0.0, $0.1) < ($1.0, $1.1) }.map(\.2)
     var map: [UInt32: UInt32] = [:]
-    var next: UInt32 = 0x64
+    var next = Layout.MHII.firstID
     for a in list.children {
       map[Self.imageID(a)] = next
-      a.set32(16, next)
+      a.set32(Layout.MHII.id, next)
       next += 1
     }
-    root.set32(28, list.children.isEmpty ? 0 : next - 1) // next_id: highest id used
+    root.set32(Layout.MHFD.nextID, list.children.isEmpty ? 0 : next - 1) // next_id: highest id used
     return map
   }
 
   // MARK: Builders
 
-  static func mhsd(_ index: Int, _ list: Atom) -> Atom {
+  static func mhsd(_ index: UInt16, _ list: Atom) -> Atom {
     var w = ByteWriter()
-    w.tag("mhsd"); w.u32(0x60); w.u32(0); w.u16(UInt16(index)); w.u16(0)
-    w.bytes += [UInt8](repeating: 0, count: 0x60 - w.bytes.count)
+    w.tag("mhsd"); w.u32(Layout.MHSD.header); w.u32(0); w.u16(index)
+    w.pad(to: Layout.MHSD.header)
     return Atom(tag: "mhsd", header: w.bytes, children: [list])
   }
 
   static func list(_ tag: String) -> Atom {
     var w = ByteWriter()
-    w.tag(tag); w.u32(0x5C); w.u32(0)
-    w.bytes += [UInt8](repeating: 0, count: 0x5C - w.bytes.count)
+    w.tag(tag); w.u32(Layout.listHeader)
+    w.pad(to: Layout.listHeader)
     return Atom(tag: tag, header: w.bytes)
   }
 
   static func mhif(_ f: ArtworkFormat) -> Atom {
     var w = ByteWriter()
-    w.tag("mhif"); w.u32(0x7C); w.u32(0x7C); w.u32(0); w.u32(UInt32(f.id)); w.u32(UInt32(f.width * f.height * 2))
-    w.bytes += [UInt8](repeating: 0, count: 0x7C - w.bytes.count)
+    w.tag("mhif"); w.u32(Layout.MHIF.header); w.u32(Layout.MHIF.header); w.u32(0); w.u32(f.id)
+    w.u32(f.width * f.height * RGB565.bytesPerPixel)
+    w.pad(to: Layout.MHIF.header)
     return Atom(tag: "mhif", header: w.bytes)
   }
 
@@ -243,13 +303,13 @@ final class ArtworkDB {
   static func mhii(imageID: UInt32, songID: UInt64, originalSize: Int,
                    thumbs: [(Thumbnail, file: String, offset: Int)]) -> Atom {
     var w = ByteWriter()
-    w.tag("mhii"); w.u32(0x98); w.u32(0); w.u32(UInt32(thumbs.count))
+    w.tag("mhii"); w.u32(Layout.MHII.header); w.u32(0); w.u32(thumbs.count)
     w.u32(imageID)
     w.u64(songID)
     w.u32(0); w.u32(0); w.u32(0) // unknown4, rating, unknown6
     w.u32(0); w.u32(0)           // dates
     w.u32(UInt32(clamping: originalSize))
-    w.bytes += [UInt8](repeating: 0, count: 0x98 - w.bytes.count)
+    w.pad(to: Layout.MHII.header)
     let mhods = thumbs.map { location($0.0, file: $0.file, offset: $0.offset) }
     return Atom(tag: "mhii", header: w.bytes, children: mhods)
   }
@@ -259,30 +319,32 @@ final class ArtworkDB {
   static func location(_ t: Thumbnail, file: String, offset: Int) -> Atom {
     // mhod 3: the file name, UTF-16, padded to 4 bytes
     let name = Array(":\(file)".utf16)
-    let strBytes = name.count * 2
-    let pad = (4 - (36 + strBytes) % 4) % 4
+    let nameBytes = name.count * MemoryLayout<UInt16>.size
+    let end = Layout.MHOD.name + nameBytes, alignment = Layout.MHOD.alignment
+    let paddedEnd = (end + alignment - 1) / alignment * alignment
     var s = ByteWriter()
-    s.tag("mhod"); s.u32(24); s.u32(UInt32(36 + strBytes + pad))
-    s.u16(3); s.u8(0); s.u8(UInt8(pad))
-    s.u32(0); s.u32(0)
-    s.u32(UInt32(strBytes))
-    s.u8(2); s.u8(0); s.u16(0) // encoding: UTF-16LE
-    s.u32(0)
+    s.tag("mhod"); s.u32(Layout.MHOD.header); s.u32(paddedEnd)
+    s.u16(Layout.MHOD.fileName); s.u8(0); s.u8(UInt8(paddedEnd - end))
+    s.pad(to: Layout.MHOD.nameLength)
+    s.u32(nameBytes)
+    s.u8(Layout.MHOD.utf16)
+    s.pad(to: Layout.MHOD.name)
     for u in name { s.u16(u) }
-    s.bytes += [UInt8](repeating: 0, count: pad)
+    s.pad(to: paddedEnd)
 
     var n = ByteWriter()
-    n.tag("mhni"); n.u32(0x4C); n.u32(UInt32(0x4C + s.bytes.count)); n.u32(1)
+    n.tag("mhni"); n.u32(Layout.MHNI.header); n.u32(Layout.MHNI.header + s.bytes.count); n.u32(1)
     n.u32(UInt32(t.format.id))
     n.u32(UInt32(offset))
     n.u32(UInt32(t.pixels.count))
     n.u16(UInt16(t.vpad)); n.u16(UInt16(t.hpad))
     n.u16(UInt16(t.vpad + t.height)); n.u16(UInt16(t.hpad + t.width))
-    n.bytes += [UInt8](repeating: 0, count: 0x4C - n.bytes.count)
+    n.pad(to: Layout.MHNI.header)
     n.bytes += s.bytes
 
     var m = ByteWriter()
-    m.tag("mhod"); m.u32(24); m.u32(UInt32(24 + n.bytes.count)); m.u16(2); m.u16(0); m.u32(0); m.u32(0)
+    m.tag("mhod"); m.u32(Layout.MHOD.header); m.u32(Layout.MHOD.header + n.bytes.count); m.u16(Layout.MHOD.location)
+    m.pad(to: Layout.MHOD.header)
     return Atom(tag: "mhod", header: m.bytes, payload: n.bytes)
   }
 }

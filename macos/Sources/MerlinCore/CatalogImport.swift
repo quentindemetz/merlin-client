@@ -15,6 +15,9 @@ extension Backend: CatalogSource {}
 /// cover); one without a collection goes to "Épisodes Merlin". Episodes
 /// already in the library are skipped. Blocking: run it off the main thread.
 public final class CatalogImporter: @unchecked Sendable {
+  /// Longer than this isn't a file extension.
+  private static let maxExtensionLength = 4
+
   public enum Outcome: Equatable {
     case added(String) // track id
     case alreadyThere
@@ -92,7 +95,7 @@ public final class CatalogImporter: @unchecked Sendable {
       if library.merlinContentIDs().contains(id) { return nil as MediaLibrary.Track? }
       return try library.insertTrack(folderID: folderID, title: title, artist: c.text("author"),
                                      episode: episode > 0 ? episode : nil, duration: c["duration"] == nil ? nil : c.int("duration"),
-                                     audio: audio, ext: ext?.isEmpty == false && ext!.count <= 4 ? ext! : "mp3",
+                                     audio: audio, ext: ext?.isEmpty == false && ext!.count <= Self.maxExtensionLength ? ext! : "mp3",
                                      cover: hasCover ? cover : nil, source: .merlin, sourceID: id, sourceName: nil,
                                      position: episode > 0 ? episode - 1 : nil)
     }

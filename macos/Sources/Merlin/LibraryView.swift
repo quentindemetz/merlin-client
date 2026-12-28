@@ -66,18 +66,18 @@ struct LibraryView: View {
         HSplitView {
           VStack(spacing: 0) {
             SearchField(prompt: "Search the library", text: $searchText)
-              .padding(10)
+              .padding(Layout.Spacing.row)
             Divider()
             folderList(library, listed, stats, found: foundTracks, selected: folder?.id)
           }
-          .frame(minWidth: 200, idealWidth: 240, maxWidth: 340)
+          .frame(minWidth: Layout.Width.listMin, idealWidth: Layout.Width.listIdeal, maxWidth: Layout.Width.listMax)
           if let folder {
             TrackTable(library: library, folder: folder, folders: folders, found: foundTracks?[folder.id], selection: $selectedTracks,
                        rename: { startRename(.track($0)) }, delete: { deletingTracks = $0 })
-              .frame(minWidth: 360)
+              .frame(minWidth: Layout.Width.contentMin)
           } else {
             ContentUnavailableView.search(text: query)
-              .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+              .frame(minWidth: Layout.Width.contentMin, maxWidth: .infinity, maxHeight: .infinity)
           }
         }
       }
@@ -87,7 +87,7 @@ struct LibraryView: View {
     .onChange(of: searchText) { selectedTracks = [] }
     .overlay {
       if dropTargeted {
-        RoundedRectangle(cornerRadius: 12).stroke(.tint, lineWidth: 3).padding(6).allowsHitTesting(false)
+        RoundedRectangle(cornerRadius: Layout.dropRadius).stroke(.tint, lineWidth: Layout.dropLineWidth).padding(Layout.Spacing.snug).allowsHitTesting(false)
       }
     }
     .dropDestination(for: URL.self) { urls, _ in
@@ -275,14 +275,14 @@ struct FolderRow: View {
   var version = 0
 
   var body: some View {
-    HStack(spacing: 10) {
-      LocalCover(url: folder.cover.map(library.url), symbol: folder.source == .merlin ? "books.vertical" : "folder", size: 36, version: version)
-      VStack(alignment: .leading, spacing: 2) {
+    HStack(spacing: Layout.Spacing.row) {
+      LocalCover(url: folder.cover.map(library.url), symbol: folder.source == .merlin ? "books.vertical" : "folder", size: Layout.Cover.folder, version: version)
+      VStack(alignment: .leading, spacing: Layout.Spacing.line) {
         Text(folder.title).lineLimit(2)
         Text("\(folder.section) · \(partial)\(count) track\(count == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
       }
     }
-    .padding(.vertical, 2)
+    .padding(.vertical, Layout.Spacing.line)
   }
 
   private var partial: String {
@@ -307,9 +307,9 @@ struct TrackTable: View {
     let version = app.libraryVersion
     let tracks = library.tracks(in: folder.id)
     VStack(alignment: .leading, spacing: 0) {
-      HStack(spacing: 14) {
-        LocalCover(url: folder.cover.map(library.url), symbol: "folder", size: 64, version: app.libraryVersion)
-        VStack(alignment: .leading, spacing: 4) {
+      HStack(spacing: Layout.Spacing.header) {
+        LocalCover(url: folder.cover.map(library.url), symbol: "folder", size: Layout.Cover.folderHeader, version: app.libraryVersion)
+        VStack(alignment: .leading, spacing: Layout.Spacing.tight) {
           Text(folder.title).font(.title2.bold()).lineLimit(2)
           let total = tracks.reduce(0) { $0 + ($1.duration ?? 0) }
           Text([folder.section, "\(tracks.count) track(s)", CatalogFormat.duration(total),
@@ -324,7 +324,7 @@ struct TrackTable: View {
           .disabled(tracks.isEmpty)
           .help("Play this folder")
       }
-      .padding(12)
+      .padding(Layout.Spacing.medium)
       Divider()
       if tracks.isEmpty {
         ContentUnavailableView("Empty folder", systemImage: "folder", description: Text("Import files into it, or move tracks here."))
@@ -337,11 +337,11 @@ struct TrackTable: View {
               Text("\(t.episode ?? t.position + 1)").foregroundStyle(.secondary).monospacedDigit()
             }
           }
-          .width(32)
+          .width(Layout.Width.number)
           TableColumn("Title") { t in
-            HStack(spacing: 8) {
-              LocalCover(url: t.cover.map(library.url), symbol: "music.note", size: 28, version: version)
-              VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: Layout.Spacing.small) {
+              LocalCover(url: t.cover.map(library.url), symbol: "music.note", size: Layout.Cover.track, version: version)
+              VStack(alignment: .leading, spacing: Layout.Spacing.hairline) {
                 Text(t.title).lineLimit(1)
                 Text([t.artist, t.source == .merlin ? "Merlin" : t.sourceName].compactMap { $0 }.joined(separator: " · "))
                   .font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -349,7 +349,7 @@ struct TrackTable: View {
             }
           }
           TableColumn("Time") { t in Text(CatalogFormat.duration(t.duration) ?? "").monospacedDigit().foregroundStyle(.secondary) }
-            .width(56)
+            .width(Layout.Width.time)
         }
         .contextMenu(forSelectionType: String.self) { ids in
           let picked = tracks.filter { ids.contains($0.id) }
@@ -407,7 +407,7 @@ struct LibraryFooter: View {
 
   var body: some View {
     let _ = app.libraryVersion
-    HStack(spacing: 8) {
+    HStack(spacing: Layout.Spacing.small) {
       Image(systemName: "externaldrive").foregroundStyle(.secondary)
       Text("\(library.trackCount) track(s), \(ByteCountFormatter.string(fromByteCount: Int64(library.totalSize), countStyle: .file)) in \(library.root.abbreviatingWithTildeInPath)")
         .lineLimit(1).truncationMode(.middle)
@@ -417,8 +417,8 @@ struct LibraryFooter: View {
     }
     .font(.caption)
     .foregroundStyle(.secondary)
-    .padding(.horizontal, 12)
-    .padding(.vertical, 6)
+    .padding(.horizontal, Layout.Spacing.medium)
+    .padding(.vertical, Layout.Spacing.snug)
     .background(.bar)
     .overlay(alignment: .top) { Divider() }
   }
@@ -442,13 +442,13 @@ struct LocalCover: View {
       if let image {
         Image(nsImage: image).resizable().scaledToFill()
       } else {
-        RoundedRectangle(cornerRadius: size / 6)
+        RoundedRectangle(cornerRadius: size * Layout.Cover.cornerRatio)
           .fill(.quaternary)
-          .overlay(Image(systemName: symbol).font(.system(size: size * 0.42)).foregroundStyle(.secondary))
+          .overlay(Image(systemName: symbol).font(.system(size: size * Layout.Cover.symbolRatio)).foregroundStyle(.secondary))
       }
     }
     .frame(width: size, height: size)
-    .clipShape(RoundedRectangle(cornerRadius: size / 6))
+    .clipShape(RoundedRectangle(cornerRadius: size * Layout.Cover.cornerRatio))
     .task(id: "\(url?.path ?? "")#\(version)") {
       guard let url else { image = nil; return }
       let pixels = Int(size * 2)
@@ -485,7 +485,7 @@ struct ImportSheet: View {
   @ViewState private var name = ""
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
+    VStack(alignment: .leading, spacing: Layout.Spacing.large) {
       Text("Import \(files.count) file(s)").font(.headline)
       Picker("Put them in", selection: $choice) {
         Text("A folder per album (from the files' tags)").tag(Choice.byAlbum)
@@ -517,8 +517,8 @@ struct ImportSheet: View {
           .disabled(choice == .new && name.trimmingCharacters(in: .whitespaces).isEmpty)
       }
     }
-    .padding(20)
-    .frame(width: 460)
+    .padding(Layout.Spacing.section)
+    .frame(width: Layout.Width.dialog)
     .onAppear { if let preselected, folders.contains(where: { $0.id == preselected }) { choice = .folder(preselected) } }
   }
 
@@ -547,7 +547,7 @@ struct NewFolderSheet: View {
   @ViewState private var section = MediaLibrary.defaultSections[0]
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
+    VStack(alignment: .leading, spacing: Layout.Spacing.large) {
       Text("New Folder").font(.headline)
       TextField("Name", text: $name)
       Picker("Section", selection: $section) {
@@ -563,7 +563,7 @@ struct NewFolderSheet: View {
           .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
       }
     }
-    .padding(20)
-    .frame(width: 400)
+    .padding(Layout.Spacing.section)
+    .frame(width: Layout.Width.smallDialog)
   }
 }

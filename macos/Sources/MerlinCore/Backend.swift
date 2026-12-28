@@ -27,6 +27,14 @@ public final class Backend: SyncBackend, @unchecked Sendable {
   /// (e.g. the speaker's access point) fails fast while long downloads that
   /// keep making progress are unaffected.
   static let apiTimeout = 10.0
+  private static let probeTimeout = 4.0
+  /// How much of an error answer is shown.
+  private static let errorExcerpt = 300
+  private static let loginErrorExcerpt = 200
+  /// The access token's lifetime when the server doesn't say, and how early
+  /// tokens count as expired, in seconds.
+  private static let defaultTokenLifetime = 300
+  private static let tokenMargin = 30
 
   /// The app builds SynchroBody with Kotlin defaults, which force
   /// start = end = "" and active = true; the API answers a bare 400 without them.
@@ -66,7 +74,7 @@ public final class Backend: SyncBackend, @unchecked Sendable {
 
   /// Cheap connectivity probe (the app does the same HEAD on the API base).
   public func reachable() -> Bool {
-    var req = URLRequest(url: apiBase, timeoutInterval: 4)
+    var req = URLRequest(url: apiBase, timeoutInterval: Self.probeTimeout)
     req.httpMethod = "HEAD"
     do {
       _ = try perform(req, cancel: nil)
@@ -133,8 +141,8 @@ public final class Backend: SyncBackend, @unchecked Sendable {
     let req = URLRequest(url: u, timeoutInterval: Self.apiTimeout)
     let (res, tmp) = try performDownload(req, cancel: cancel, progress: progress)
     defer { try? FileManager.default.removeItem(at: tmp) }
-    guard (200..<300).contains(res.statusCode) else {
-      if res.statusCode == 403, let body = try? String(contentsOf: tmp, encoding: .utf8), body.contains("Key-Pair-Id") {
+    guard HTTPStatus.isSuccess(res.statusCode) else {
+      if res.statusCode == HTTPStatus.forbidden, let body = try? String(contentsOf: tmp, encoding: .utf8), body.contains("Key-Pair-Id") {
         throw BackendError("this episode is \(CatalogFormat.lockedMessage)", status: res.statusCode)
       }
       throw BackendError("download \(url) -> HTTP \(res.statusCode)", status: res.statusCode)
@@ -228,13 +236,13 @@ public final class Backend: SyncBackend, @unchecked Sendable {
     }
     let (res, data) = try perform(req, cancel: nil)
 
-    if res.statusCode == 401, token != nil, !retried {
+    if res.statusCode == HTTPStatus.unauthorized, token != nil, !retried {
       // Requests in flight together all get the 401: only the first refreshes.
       try lock.withLock { if tokens?.str("access_token") == token { try refresh() } }
       return try api(verb, path, body, setting: setting, retried: true)
     }
-    guard (200..<300).contains(res.statusCode) else {
-      throw BackendError("\(verb) \(path) -> HTTP \(res.statusCode): \(String(decoding: data.prefix(300), as: UTF8.self))", status: res.statusCode)
+    guard HTTPStatus.isSuccess(res.statusCode) else {
+      throw BackendError("\(verb) \(path) -> HTTP \(res.statusCode): \(String(decoding: data.prefix(Self.errorExcerpt), as: UTF8.self))", status: res.statusCode)
     }
     let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     return text.isEmpty ? nil : try JSON.parse(data)
@@ -244,7 +252,7 @@ public final class Backend: SyncBackend, @unchecked Sendable {
     guard let refreshToken = tokens?.str("refresh_token") else { throw BackendError("not logged in") }
     do {
       try storeTokens(tokenRequest(["grant_type": "refresh_token", "refresh_token": refreshToken]))
-    } catch let e as BackendError where (400..<500).contains(e.status ?? 0) {
+    } catch let e as BackendError where HTTPStatus.isClientError(e.status ?? 0) {
       logout()
       throw BackendError("session expired, log in again", status: e.status)
     }
@@ -261,8 +269,8 @@ public final class Backend: SyncBackend, @unchecked Sendable {
       "\(k)=\(v.addingPercentEncoding(withAllowedCharacters: allowed) ?? v)"
     }.joined(separator: "&").utf8)
     let (res, data) = try perform(req, cancel: nil)
-    guard (200..<300).contains(res.statusCode) else {
-      let detail = ((try? JSON.parse(data)) as? JSONObject)?.str("error_description") ?? String(decoding: data.prefix(200), as: UTF8.self)
+    guard HTTPStatus.isSuccess(res.statusCode) else {
+      let detail = ((try? JSON.parse(data)) as? JSONObject)?.str("error_description") ?? String(decoding: data.prefix(Self.loginErrorExcerpt), as: UTF8.self)
       throw BackendError("authentication failed (HTTP \(res.statusCode)): \(detail)", status: res.statusCode)
     }
     guard let raw = try JSON.parse(data) as? JSONObject else { throw BackendError("authentication failed: bad answer") }
@@ -272,12 +280,12 @@ public final class Backend: SyncBackend, @unchecked Sendable {
   private func storeTokens(_ raw: JSONObject) throws {
     guard let access = raw.str("access_token") else { throw BackendError("authentication failed: no access token") }
     let now = Int(Date().timeIntervalSince1970)
-    let expiresIn = raw["expires_in"] == nil ? 300 : raw.int("expires_in")
+    let expiresIn = raw["expires_in"] == nil ? Self.defaultTokenLifetime : raw.int("expires_in")
     let t: JSONObject = [
       "access_token": access,
       "refresh_token": raw["refresh_token"] ?? NSNull(),
-      "expires_at": now + expiresIn - 30,
-      "refresh_expires_at": now + raw.int("refresh_expires_in") - 30,
+      "expires_at": now + expiresIn - Self.tokenMargin,
+      "refresh_expires_at": now + raw.int("refresh_expires_in") - Self.tokenMargin,
     ]
     lock.withLock {
       tokens = t
@@ -335,7 +343,7 @@ public final class Backend: SyncBackend, @unchecked Sendable {
   /// Non-HTTP answers (file:// URLs, used to try the app with canned data) count as 200.
   static func http(_ response: URLResponse) -> HTTPURLResponse {
     (response as? HTTPURLResponse)
-      ?? HTTPURLResponse(url: response.url ?? apiBase, statusCode: 200, httpVersion: nil,
+      ?? HTTPURLResponse(url: response.url ?? apiBase, statusCode: HTTPStatus.ok, httpVersion: nil,
                          headerFields: ["Content-Type": response.mimeType ?? "application/octet-stream"])!
   }
 
@@ -349,14 +357,14 @@ public final class Backend: SyncBackend, @unchecked Sendable {
     do {
       let (data, response) = try box.wait(task: task, cancel: cancel)
       let res = Self.http(response)
-      entry["duration_ms"] = Int(((monotonic() - started) * 1000).rounded())
+      entry["duration_ms"] = millisecondsSince(started)
       var r: [String: Any] = ["status": res.statusCode, "headers": responseHeaders(res)]
       if let b = HttpLog.cap(Redact.body(data, contentType: res.value(forHTTPHeaderField: "Content-Type"))) { r["body"] = b }
       entry["response"] = r
       httpLog?.record(entry)
       return (res, data)
     } catch {
-      entry["duration_ms"] = Int(((monotonic() - started) * 1000).rounded())
+      entry["duration_ms"] = millisecondsSince(started)
       entry["error"] = Redact.scrub("\(type(of: error)): \(error.localizedDescription)")
       httpLog?.record(entry)
       throw offline(req, error)
@@ -384,7 +392,7 @@ public final class Backend: SyncBackend, @unchecked Sendable {
       }
       let res = Self.http(response)
       let type = res.value(forHTTPHeaderField: "Content-Type")
-      entry["duration_ms"] = Int(((monotonic() - started) * 1000).rounded())
+      entry["duration_ms"] = millisecondsSince(started)
       var r: [String: Any] = ["status": res.statusCode, "headers": responseHeaders(res)]
       if let b = HttpLog.fileBody(file, contentType: type) { r["body"] = b }
       let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
@@ -393,13 +401,18 @@ public final class Backend: SyncBackend, @unchecked Sendable {
       httpLog?.record(entry)
       return (res, file)
     } catch {
-      entry["duration_ms"] = Int(((monotonic() - started) * 1000).rounded())
+      entry["duration_ms"] = millisecondsSince(started)
       entry["error"] = Redact.scrub("\(type(of: error)): \(error.localizedDescription)")
       httpLog?.record(entry)
       throw offline(req, error)
     }
   }
 }
+
+/// How often progress is reported and cancellation looked at, and how long
+/// a cancelled task has to end, in seconds.
+private let tickInterval = 0.2
+private let cancelGrace = 5.0
 
 /// Waits for a URLSession completion handler, cancelling the task when the
 /// token is cancelled.
@@ -415,11 +428,11 @@ final class ResultBox<T>: @unchecked Sendable {
 
   func wait(task: URLSessionTask, cancel: CancelToken?, tick: (() -> Void)? = nil) throws -> T {
     task.resume()
-    while sem.wait(timeout: .now() + 0.2) == .timedOut {
+    while sem.wait(timeout: .now() + tickInterval) == .timedOut {
       tick?()
       if cancel?.isCancelled == true {
         task.cancel()
-        _ = sem.wait(timeout: .now() + 5)
+        _ = sem.wait(timeout: .now() + cancelGrace)
         throw CancellationError()
       }
     }

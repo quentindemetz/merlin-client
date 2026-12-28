@@ -2,9 +2,14 @@ import Foundation
 
 /// Labels for catalog items (durations are in seconds).
 public enum CatalogFormat {
+  public static func parts(_ secs: Int) -> (hours: Int, minutes: Int, seconds: Int) {
+    (secs / Units.secondsPerHour, secs % Units.secondsPerHour / Units.secondsPerMinute, secs % Units.secondsPerMinute)
+  }
+
   public static func duration(_ secs: Int?) -> String? {
     guard let secs else { return nil }
-    return secs >= 3600 ? String(format: "%dh%02d", secs / 3600, secs % 3600 / 60) : String(format: "%d:%02d", secs / 60, secs % 60)
+    let (hours, minutes, seconds) = parts(secs)
+    return hours > 0 ? String(format: "%dh%02d", hours, minutes) : String(format: "%d:%02d", minutes, seconds)
   }
 
   public static func duration(of x: JSONObject, _ key: String = "duration") -> String? {

@@ -1,0 +1,10 @@
+# Checks that run before each commit, with prek (`prek install` sets them up).
+repos:
+  - repo: local
+    hooks:
+      - id: swiftlint
+        name: SwiftLint
+        language: system
+        entry: macos/lint.sh
+        pass_filenames: false
+        files: '(\.swift|\.swiftlint\.yml|macos/lint\.sh)$'

@@ -50,22 +50,22 @@ final class Atom {
 
   func u8(_ o: Int) -> UInt8 { o < header.count ? header[o] : 0 }
   func u16(_ o: Int) -> UInt16 { o + 2 <= header.count ? Bytes.u16(header, o) : 0 }
-  func u32(_ o: Int) -> UInt32 { o + 4 <= header.count ? Bytes.u32(header, o) : 0 }
-  func u64(_ o: Int) -> UInt64 { o + 8 <= header.count ? Bytes.u64(header, o) : 0 }
+  func u32(_ o: Int) -> UInt32 { o + MemoryLayout<UInt32>.size <= header.count ? Bytes.u32(header, o) : 0 }
+  func u64(_ o: Int) -> UInt64 { o + MemoryLayout<UInt64>.size <= header.count ? Bytes.u64(header, o) : 0 }
   func set8(_ o: Int, _ v: UInt8) { if o < header.count { header[o] = v } }
   func set16(_ o: Int, _ v: UInt16) { if o + 2 <= header.count { Bytes.put16(&header, o, v) } }
-  func set32(_ o: Int, _ v: UInt32) { if o + 4 <= header.count { Bytes.put32(&header, o, v) } }
-  func set64(_ o: Int, _ v: UInt64) { if o + 8 <= header.count { Bytes.put64(&header, o, v) } }
+  func set32(_ o: Int, _ v: UInt32) { if o + MemoryLayout<UInt32>.size <= header.count { Bytes.put32(&header, o, v) } }
+  func set64(_ o: Int, _ v: UInt64) { if o + MemoryLayout<UInt64>.size <= header.count { Bytes.put64(&header, o, v) } }
 
   /// mhsd type / mhod type.
-  var type: UInt32 { u32(12) }
+  var type: UInt32 { u32(Chunk.type) }
 
   func serialize(into out: inout [UInt8]) {
     let start = out.count
     out += header
     for c in children { c.serialize(into: &out) }
     out += payload
-    Bytes.put32(&out, start + 8, UInt32(isList ? children.count : out.count - start))
+    Bytes.put32(&out, start + Chunk.length, UInt32(isList ? children.count : out.count - start))
   }
 
   var bytes: [UInt8] {
@@ -75,42 +75,11 @@ final class Atom {
   }
 }
 
-enum Bytes {
-  static func u16(_ b: [UInt8], _ o: Int) -> UInt16 { UInt16(b[o]) | UInt16(b[o + 1]) << 8 }
-  static func u32(_ b: [UInt8], _ o: Int) -> UInt32 {
-    UInt32(b[o]) | UInt32(b[o + 1]) << 8 | UInt32(b[o + 2]) << 16 | UInt32(b[o + 3]) << 24
-  }
-  static func u64(_ b: [UInt8], _ o: Int) -> UInt64 { UInt64(u32(b, o)) | UInt64(u32(b, o + 4)) << 32 }
-  static func put16(_ b: inout [UInt8], _ o: Int, _ v: UInt16) {
-    b[o] = UInt8(v & 0xFF); b[o + 1] = UInt8(v >> 8)
-  }
-  static func put32(_ b: inout [UInt8], _ o: Int, _ v: UInt32) {
-    for i in 0..<4 { b[o + i] = UInt8((v >> (8 * UInt32(i))) & 0xFF) }
-  }
-  static func put64(_ b: inout [UInt8], _ o: Int, _ v: UInt64) {
-    put32(&b, o, UInt32(v & 0xFFFF_FFFF)); put32(&b, o + 4, UInt32(v >> 32))
-  }
-}
-
-/// Appends little-endian fields, like libgpod's put32lint & co.
-struct ByteWriter {
-  var bytes: [UInt8] = []
-  mutating func tag(_ s: String) { bytes += Array(s.utf8) }
-  mutating func u8(_ v: UInt8) { bytes.append(v) }
-  mutating func u16(_ v: UInt16) { bytes += [UInt8(v & 0xFF), UInt8(v >> 8)] }
-  mutating func u32(_ v: UInt32) { for i in 0..<4 { bytes.append(UInt8((v >> (8 * UInt32(i))) & 0xFF)) } }
-  mutating func i32(_ v: Int) { u32(UInt32(truncatingIfNeeded: v)) }
-  mutating func u64(_ v: UInt64) { u32(UInt32(v & 0xFFFF_FFFF)); u32(UInt32(v >> 32)) }
-  mutating func f32(_ v: Float) { u32(v.bitPattern) }
-  mutating func zeros32(_ n: Int) { bytes += [UInt8](repeating: 0, count: 4 * n) }
-  mutating func zeros16(_ n: Int) { bytes += [UInt8](repeating: 0, count: 2 * n) }
-}
-
 // MARK: - Parsing
 
 enum AtomParser {
   static func parse(_ data: [UInt8], root: String = "mhbd") throws -> Atom {
-    guard data.count >= 12, tag(data, 0) == root else {
+    guard data.count >= Chunk.minimumHeader, tag(data, 0) == root else {
       if root != "mhbd" { throw ITunesDBError("not an ArtworkDB (missing \(root) header)") }
       throw ITunesDBError(data.starts(with: Array("dbhm".utf8))
         ? "this iPod's database is big-endian (not an iPod Merlin supports)"
@@ -121,21 +90,21 @@ enum AtomParser {
   }
 
   static func tag(_ d: [UInt8], _ o: Int) -> String {
-    String(decoding: d[o..<o + 4], as: UTF8.self)
+    String(decoding: d[o..<o + Chunk.headerLength], as: UTF8.self)
   }
 
   private static func atom(_ d: [UInt8], at o: Int, limit: Int) throws -> (Atom, Int) {
-    guard o + 12 <= limit else { throw corrupt("truncated chunk", o) }
+    guard o + Chunk.minimumHeader <= limit else { throw corrupt("truncated chunk", o) }
     let tag = tag(d, o)
     guard tag.hasPrefix("mh") else { throw corrupt("unexpected data \"\(tag)\"", o) }
-    let hlen = Int(Bytes.u32(d, o + 4))
-    guard hlen >= 12, o + hlen <= limit else { throw corrupt("bad \(tag) header length \(hlen)", o) }
+    let hlen = Int(Bytes.u32(d, o + Chunk.headerLength))
+    guard hlen >= Chunk.minimumHeader, o + hlen <= limit else { throw corrupt("bad \(tag) header length \(hlen)", o) }
     let header = Array(d[o..<o + hlen])
     let atom = Atom(tag: tag, header: header)
 
     if Atom.lists.contains(tag) {
       // A list has no length of its own: its items follow the header.
-      let count = Int(Bytes.u32(d, o + 8))
+      let count = Int(Bytes.u32(d, o + Chunk.length))
       var p = o + hlen
       for _ in 0..<count {
         let (child, next) = try self.atom(d, at: p, limit: limit)
@@ -145,13 +114,13 @@ enum AtomParser {
       return (atom, p)
     }
 
-    let total = Int(Bytes.u32(d, o + 8))
+    let total = Int(Bytes.u32(d, o + Chunk.length))
     guard total >= hlen, o + total <= limit else { throw corrupt("bad \(tag) length \(total)", o) }
     let end = o + total
     switch tag {
     case "mhbd", "mhit", "mhyp", "mhip", "mhia", "mhii", "mhfd":
       var p = o + hlen
-      while p + 12 <= end, d[p] == 0x6D, d[p + 1] == 0x68 { // "mh"
+      while p + Chunk.minimumHeader <= end, d[p] == UInt8(ascii: "m"), d[p + 1] == UInt8(ascii: "h") {
         let (child, next) = try self.atom(d, at: p, limit: end)
         atom.children.append(child)
         p = next
@@ -159,7 +128,7 @@ enum AtomParser {
       atom.payload = Array(d[p..<end])
     case "mhsd":
       var p = o + hlen
-      if p + 12 <= end, Atom.lists.contains(self.tag(d, p)) {
+      if p + Chunk.minimumHeader <= end, Atom.lists.contains(self.tag(d, p)) {
         let (list, next) = try self.atom(d, at: p, limit: end)
         atom.children = [list]
         p = next
@@ -183,60 +152,71 @@ enum MHOD {
   static let filetype: UInt32 = 6, composer: UInt32 = 12, tvShow: UInt32 = 19, albumArtist: UInt32 = 22
   static let sortArtist: UInt32 = 23, sortTitle: UInt32 = 27, sortAlbum: UInt32 = 28, sortAlbumArtist: UInt32 = 29
   static let sortComposer: UInt32 = 30
+  /// What comes before the positions in a library index.
+  static let indexHeader = 48
   static let libraryIndex: UInt32 = 52, jumpTable: UInt32 = 53, playlist: UInt32 = 100
   static let albumAlbum: UInt32 = 200, albumArtistName: UInt32 = 201, albumSortArtist: UInt32 = 202
   static let artistName: UInt32 = 300
 
+  static let header = 24
   /// String types use a 16-byte sub-header: encoding (1 = UTF-16LE,
   /// 2 = UTF-8), byte length, two unknowns.
-  static func string(_ type: UInt32, _ value: String) -> Atom {
-    let utf16 = Array(value.utf16)
+  static let stringHeader = 16
+  static let stringLength = 4
+  static let utf16: UInt32 = 1
+  static let utf8: UInt32 = 2
+
+  /// The start of an mhod whose content takes `payload` bytes.
+  private static func start(_ type: UInt32, payload: Int) -> [UInt8] {
     var w = ByteWriter()
-    w.tag("mhod"); w.u32(24); w.u32(UInt32(2 * utf16.count + 40)); w.u32(type); w.zeros32(2)
+    w.tag("mhod"); w.u32(header); w.u32(header + payload); w.u32(type)
+    w.pad(to: header)
+    return w.bytes
+  }
+
+  static func atom(_ type: UInt32, _ payload: [UInt8]) -> Atom {
+    Atom(tag: "mhod", header: start(type, payload: payload.count), payload: payload)
+  }
+
+  static func string(_ type: UInt32, _ value: String) -> Atom {
+    let units = Array(value.utf16)
     var p = ByteWriter()
-    p.u32(1); p.u32(UInt32(2 * utf16.count)); p.u32(1); p.u32(0)
-    for unit in utf16 { p.u16(unit) }
-    return Atom(tag: "mhod", header: w.bytes, payload: p.bytes)
+    p.u32(utf16); p.u32(units.count * MemoryLayout<UInt16>.size); p.u32(1); p.u32(0)
+    for unit in units { p.u16(unit) }
+    return atom(type, p.bytes)
   }
 
   static func stringValue(_ a: Atom) -> String? {
-    guard a.tag == "mhod", a.payload.count >= 16 else { return nil }
+    guard a.tag == "mhod", a.payload.count >= stringHeader else { return nil }
     let encoding = Bytes.u32(a.payload, 0)
-    let length = min(Int(Bytes.u32(a.payload, 4)), a.payload.count - 16)
+    let length = min(Int(Bytes.u32(a.payload, stringLength)), a.payload.count - stringHeader)
     guard length >= 0 else { return nil }
-    let raw = a.payload[16..<(16 + length)]
-    if encoding == 2 { return String(decoding: raw, as: UTF8.self) }
-    var units: [UInt16] = []
-    var i = raw.startIndex
-    while i + 1 < raw.endIndex {
-      units.append(UInt16(raw[i]) | UInt16(raw[i + 1]) << 8)
-      i += 2
-    }
-    return String(decoding: units, as: UTF16.self)
+    let raw = Array(a.payload[stringHeader..<(stringHeader + length)])
+    return encoding == utf8 ? String(decoding: raw, as: UTF8.self) : string(utf16: raw)
+  }
+
+  static func string(utf16 raw: [UInt8]) -> String {
+    let unit = MemoryLayout<UInt16>.size
+    return String(decoding: (0..<raw.count / unit).map { Bytes.u16(raw, $0 * unit) }, as: UTF16.self)
   }
 
   /// The position mhod that follows each playlist item.
   static func position(_ pos: Int) -> Atom {
-    var w = ByteWriter()
-    w.tag("mhod"); w.u32(24); w.u32(44); w.u32(playlist); w.zeros32(2)
     var p = ByteWriter()
-    p.u32(UInt32(pos)); p.zeros32(4)
-    return Atom(tag: "mhod", header: w.bytes, payload: p.bytes)
+    p.u32(pos)
+    p.pad(to: positionPayload)
+    return atom(playlist, p.bytes)
   }
+
+  static let positionPayload = 20
 
   /// libgpod's hard-coded playlist preferences mhod (iTunes shows nothing
   /// without it).
   static func playlistPrefs() -> Atom {
-    var w = ByteWriter()
-    w.tag("mhod"); w.u32(0x18); w.u32(0x288); w.u32(playlist); w.zeros32(2)
     var p = ByteWriter()
-    p.zeros32(4)
-    for v: UInt32 in [0x010084, 0x05, 0x09, 0x03, 0x120001] { p.u32(v) }
-    p.zeros32(3); p.u32(0xc80002); p.zeros32(3); p.u32(0x3c000d); p.zeros32(3); p.u32(0x7d0004)
-    p.zeros32(3); p.u32(0x7d0003); p.zeros32(3); p.u32(0x640008); p.zeros32(3); p.u32(0x640017)
-    p.u32(1); p.zeros32(2); p.u32(0x500014); p.u32(1); p.zeros32(2); p.u32(0x7d0015); p.u32(1)
-    p.zeros32(114)
-    return Atom(tag: "mhod", header: w.bytes, payload: p.bytes)
+    for v in ITunesDBTables.playlistPrefs { p.u32(v) }
+    p.pad(to: ITunesDBTables.playlistPrefsPayload)
+    return atom(playlist, p.bytes)
   }
 }
 
@@ -245,22 +225,23 @@ extension Atom {
     children.first { $0.tag == "mhod" && $0.type == type }.flatMap(MHOD.stringValue)
   }
 
-  // mhit fields (offsets from libgpod's mk_mhit)
-  var trackID: UInt32 { u32(0x10) }
-  var dbid: UInt64 { u64(0x70) }
-  var trackNumber: UInt32 { u32(0x2C) }
-  var discNumber: UInt32 { u32(0x5C) }
-  var albumID: UInt32 { u32(0x120) }
-  var artistID: UInt32 { u32(0x1E0) }
-  var composerID: UInt32 { u32(0x1F4) }
+  // mhit fields
+  var trackID: UInt32 { u32(MHIT.id) }
+  var dbid: UInt64 { u64(MHIT.dbid) }
+  var playCount: UInt32 { u32(MHIT.playCount) }
+  var trackNumber: UInt32 { u32(MHIT.trackNumber) }
+  var discNumber: UInt32 { u32(MHIT.discNumber) }
+  var albumID: UInt32 { u32(MHIT.albumID) }
+  var artistID: UInt32 { u32(MHIT.artistID) }
+  var composerID: UInt32 { u32(MHIT.composerID) }
 
   // mhyp fields
-  var isMaster: Bool { tag == "mhyp" && u8(20) == 1 }
-  var playlistID: UInt64 { u64(28) }
+  var isMaster: Bool { tag == "mhyp" && u8(MHYP.isMaster) == 1 }
+  var playlistID: UInt64 { u64(MHYP.id) }
   /// mhip: the track it points to.
-  var itemTrackID: UInt32 { u32(24) }
+  var itemTrackID: UInt32 { u32(MHIP.trackID) }
   // mhia / mhii
-  var itemID: UInt32 { u32(0x10) }
+  var itemID: UInt32 { u32(MHIA.id) }
 }
 
 /// What a Merlin track looks like in the database.
@@ -311,9 +292,12 @@ public struct ITunesPlaylist: Equatable {
   }
 }
 
+/// 1 January 1904, where the iPod's clock starts, to 1970.
+private let secondsFrom1904To1970 = 2_082_844_800.0
+
 /// Seconds since 1904 in local time, the iPod's clock.
 func macTime(_ date: Date = Date()) -> UInt32 {
-  let t = date.timeIntervalSince1970 + 2_082_844_800 + Double(TimeZone.current.secondsFromGMT(for: date))
+  let t = date.timeIntervalSince1970 + secondsFrom1904To1970 + Double(TimeZone.current.secondsFromGMT(for: date))
   return UInt32(clamping: Int64(t))
 }
 
@@ -330,7 +314,7 @@ public final class ITunesDB {
   /// named after the iPod.
   public init(name: String) {
     var w = ByteWriter()
-    w.tag("mhbd"); w.u32(244); w.u32(0); w.u32(1)
+    w.tag("mhbd"); w.u32(MHBD.header); w.u32(0); w.u32(1)
     w.u32(Self.version)
     w.u32(0)           // children, set below
     w.u64(Self.randomID())
@@ -339,22 +323,22 @@ public final class ITunesDB {
     w.u64(Self.randomID()) // id_0x24
     w.u32(0)
     w.u16(0)           // hashing scheme
-    w.zeros16(10)
-    w.bytes += Array("en".utf8)
+    w.pad(to: MHBD.language)
+    w.tag("en")
     w.u64(Self.randomID()) // library persistent id
-    w.u32(0); w.u32(0)
-    w.zeros32(5)       // hash58
+    w.pad(to: MHBD.timeZone)
     w.i32(TimeZone.current.secondsFromGMT())
-    w.u16(0); w.u16(0); w.zeros32(11) // hash72
-    w.zeros16(5); w.u8(0); w.u8(0); w.zeros32(14); w.zeros32(4)
+    w.pad(to: MHBD.header)
     root = Atom(tag: "mhbd", header: w.bytes)
     // Same sections and order as libgpod: tracks, podcast playlists,
     // playlists, albums, artists, two empty track lists (6, 10) and the
     // empty special playlists (5).
-    for (type, list) in [(1, "mhlt"), (3, "mhlp"), (2, "mhlp"), (4, "mhla"), (8, "mhli"), (6, "mhlt"), (10, "mhlt"), (5, "mhlp")] {
-      root.children.append(Self.mhsd(UInt32(type), Self.list(list)))
+    for (type, list) in [(MHSD.tracks, "mhlt"), (MHSD.podcasts, "mhlp"), (MHSD.playlists, "mhlp"), (MHSD.albums, "mhla"),
+                         (MHSD.artists, "mhli"), (MHSD.emptyTracks6, "mhlt"), (MHSD.emptyTracks10, "mhlt"),
+                         (MHSD.smartPlaylists, "mhlp")] {
+      root.children.append(Self.mhsd(type, Self.list(list)))
     }
-    Bytes.put32(&root.header, 20, UInt32(root.children.count))
+    root.set32(MHBD.sectionCount, UInt32(root.children.count))
     let mpl = Self.playlist(name: name, id: Self.randomID(), master: true, mhips: [])
     for list in playlistLists { list.children = [mpl] }
   }
@@ -364,35 +348,36 @@ public final class ITunesDB {
   // MARK: Structure
 
   func section(_ type: UInt32) -> Atom? { root.children.first { $0.tag == "mhsd" && $0.type == type } }
-  var trackList: Atom? { section(1)?.children.first { $0.tag == "mhlt" } }
+  var trackList: Atom? { section(MHSD.tracks)?.children.first { $0.tag == "mhlt" } }
   /// Type 2 (normal) and type 3 (podcasts grouped) playlist lists.
-  var playlistLists: [Atom] { [2, 3].compactMap { section($0)?.children.first { $0.tag == "mhlp" } } }
-  var albumList: Atom? { section(4)?.children.first { $0.tag == "mhla" } }
-  var artistList: Atom? { section(8)?.children.first { $0.tag == "mhli" } }
-  var masterPlaylist: Atom? { section(2)?.children.first?.children.first(where: \.isMaster) }
+  var playlistLists: [Atom] { [MHSD.playlists, MHSD.podcasts].compactMap { section($0)?.children.first { $0.tag == "mhlp" } } }
+  var albumList: Atom? { section(MHSD.albums)?.children.first { $0.tag == "mhla" } }
+  var artistList: Atom? { section(MHSD.artists)?.children.first { $0.tag == "mhli" } }
+  var masterPlaylist: Atom? { section(MHSD.playlists)?.children.first?.children.first(where: \.isMaster) }
 
   public var trackCount: Int { trackList?.children.count ?? 0 }
   public var name: String? { masterPlaylist?.string(MHOD.title) }
-  public var hashingScheme: UInt16 { root.u16(0x30) }
+  public var hashingScheme: UInt16 { root.u16(MHBD.hashingScheme) }
   /// Any hash72/hashAB bytes: written by a model whose checksum we can't make.
   public var hasNewerChecksum: Bool {
-    root.header.count >= 0xAB + 57 && (root.header[0x72..<0xA0].contains { $0 != 0 } || root.header[0xAB..<(0xAB + 57)].contains { $0 != 0 })
+    root.header.count >= MHBD.hashABEnd && (root.header[MHBD.hash72..<MHBD.hash72End].contains { $0 != 0 }
+      || root.header[MHBD.hashAB..<MHBD.hashABEnd].contains { $0 != 0 })
   }
 
   public var playlistNames: [String] {
-    section(2)?.children.first?.children.filter { !$0.isMaster }.compactMap { $0.string(MHOD.title) } ?? []
+    section(MHSD.playlists)?.children.first?.children.filter { !$0.isMaster }.compactMap { $0.string(MHOD.title) } ?? []
   }
 
   func track(dbid: UInt64) -> Atom? { trackList?.children.first { $0.dbid == dbid } }
   public var dbids: [UInt64] { trackList?.children.map(\.dbid) ?? [] }
   public func playlistID(named name: String) -> UInt64? {
-    section(2)?.children.first?.children.first { $0.string(MHOD.title) == name }?.playlistID
+    section(MHSD.playlists)?.children.first?.children.first { $0.string(MHOD.title) == name }?.playlistID
   }
   public func trackTitle(dbid: UInt64) -> String? { track(dbid: dbid)?.string(MHOD.title) }
   public func trackPath(dbid: UInt64) -> String? { track(dbid: dbid)?.string(MHOD.path) }
   public func trackString(dbid: UInt64, _ type: UInt32) -> String? { track(dbid: dbid)?.string(type) }
   public func playlistTrackIDs(named name: String) -> [UInt32] {
-    guard let pl = section(2)?.children.first?.children.first(where: { $0.string(MHOD.title) == name }) else { return [] }
+    guard let pl = section(MHSD.playlists)?.children.first?.children.first(where: { $0.string(MHOD.title) == name }) else { return [] }
     return pl.children.filter { $0.tag == "mhip" }.map(\.itemTrackID)
   }
   public func trackID(dbid: UInt64) -> UInt32? { track(dbid: dbid)?.trackID }
@@ -404,22 +389,22 @@ public final class ITunesDB {
   /// the mhii id (0x160).
   func setArtwork(dbid: UInt64, imageID: UInt32?, originalSize: Int) {
     guard let t = track(dbid: dbid) else { return }
-    t.set16(0x7C, imageID == nil ? 0 : 1)
-    t.set32(0x80, imageID == nil ? 0 : UInt32(clamping: originalSize))
-    t.set8(0xA4, imageID == nil ? 2 : 1)
-    t.set32(0x160, imageID ?? 0)
+    t.set16(MHIT.artworkCount, imageID == nil ? 0 : 1)
+    t.set32(MHIT.artworkSize, imageID == nil ? 0 : UInt32(clamping: originalSize))
+    t.set8(MHIT.hasArtwork, imageID == nil ? MHIT.artworkNo : MHIT.artworkYes)
+    t.set32(MHIT.imageID, imageID ?? 0)
   }
 
   /// Tracks in database order: dbid and artwork link.
   var artworkLinks: [(dbid: UInt64, link: UInt32)] {
-    (trackList?.children ?? []).map { ($0.dbid, $0.u32(0x160)) }
+    (trackList?.children ?? []).map { ($0.dbid, $0.u32(MHIT.imageID)) }
   }
 
   /// After the ArtworkDB's image ids were renumbered.
   func remapArtworkLinks(_ map: [UInt32: UInt32]) {
-    for t in trackList?.children ?? [] where t.header.count >= 0x164 {
-      let link = t.u32(0x160)
-      if link != 0, let new = map[link] { t.set32(0x160, new) }
+    for t in trackList?.children ?? [] where t.header.count >= MHIT.imageIDEnd {
+      let link = t.u32(MHIT.imageID)
+      if link != 0, let new = map[link] { t.set32(MHIT.imageID, new) }
     }
   }
 
@@ -429,23 +414,23 @@ public final class ITunesDB {
   /// order) into the tracks, as libgpod does when it reads the database.
   public func applyPlayCounts(_ data: Data) throws {
     let d = [UInt8](data)
-    guard d.count >= 16, AtomParser.tag(d, 0) == "mhdp" else { throw ITunesDBError("not a Play Counts file") }
-    let hlen = Int(Bytes.u32(d, 4)), elen = Int(Bytes.u32(d, 8)), count = Int(Bytes.u32(d, 12))
-    guard hlen >= 0x60, elen >= 0x0C else { throw ITunesDBError("unexpected Play Counts layout") }
+    guard d.count >= MHDP.entryCount + MemoryLayout<UInt32>.size, AtomParser.tag(d, 0) == "mhdp" else { throw ITunesDBError("not a Play Counts file") }
+    let hlen = Int(Bytes.u32(d, Chunk.headerLength)), elen = Int(Bytes.u32(d, MHDP.entryLength)), count = Int(Bytes.u32(d, MHDP.entryCount))
+    guard hlen >= MHDP.minimumHeader, elen >= MHDP.minimumEntry else { throw ITunesDBError("unexpected Play Counts layout") }
     let tracks = trackList?.children ?? []
     for i in 0..<min(count, tracks.count) {
       let o = hlen + i * elen
       guard o + elen <= d.count else { break }
       let t = tracks[i]
-      let plays = Bytes.u32(d, o), played = Bytes.u32(d, o + 4), bookmark = Bytes.u32(d, o + 8)
-      t.set32(0x50, t.u32(0x50) &+ plays)
-      if played != 0 { t.set32(0x58, played) }
-      if bookmark != 0 { t.set32(0x6C, bookmark) }
-      if elen >= 0x10 { t.set8(0x1F, UInt8(clamping: Bytes.u32(d, o + 12))) }
-      if elen >= 0x1C {
-        t.set32(0x9C, t.u32(0x9C) &+ Bytes.u32(d, o + 20))
-        let skipped = Bytes.u32(d, o + 24)
-        if skipped != 0 { t.set32(0xA0, skipped) }
+      let plays = Bytes.u32(d, o), played = Bytes.u32(d, o + MHDP.lastPlayed), bookmark = Bytes.u32(d, o + MHDP.bookmark)
+      t.set32(MHIT.playCount, t.playCount &+ plays)
+      if played != 0 { t.set32(MHIT.lastPlayed, played) }
+      if bookmark != 0 { t.set32(MHIT.bookmark, bookmark) }
+      if elen >= MHDP.entryWithRating { t.set8(MHIT.rating, UInt8(clamping: Bytes.u32(d, o + MHDP.rating))) }
+      if elen >= MHDP.entryWithSkips {
+        t.set32(MHIT.skipCount, t.u32(MHIT.skipCount) &+ Bytes.u32(d, o + MHDP.skipCount))
+        let skipped = Bytes.u32(d, o + MHDP.lastSkipped)
+        if skipped != 0 { t.set32(MHIT.lastSkipped, skipped) }
       }
     }
   }
@@ -453,13 +438,13 @@ public final class ITunesDB {
   /// An On-The-Go playlist file: track positions in database order.
   public func onTheGoTracks(_ data: Data) throws -> [UInt64] {
     let d = [UInt8](data)
-    guard d.count >= 16, AtomParser.tag(d, 0) == "mhpo" else { throw ITunesDBError("not an On-The-Go playlist file") }
-    let hlen = Int(Bytes.u32(d, 4)), elen = Int(Bytes.u32(d, 8)), count = Int(Bytes.u32(d, 12))
-    guard hlen >= 0x14, elen >= 4 else { throw ITunesDBError("unexpected On-The-Go playlist layout") }
+    guard d.count >= MHPO.entryCount + MemoryLayout<UInt32>.size, AtomParser.tag(d, 0) == "mhpo" else { throw ITunesDBError("not an On-The-Go playlist file") }
+    let hlen = Int(Bytes.u32(d, Chunk.headerLength)), elen = Int(Bytes.u32(d, MHPO.entryLength)), count = Int(Bytes.u32(d, MHPO.entryCount))
+    guard hlen >= MHPO.minimumHeader, elen >= MemoryLayout<UInt32>.size else { throw ITunesDBError("unexpected On-The-Go playlist layout") }
     let tracks = trackList?.children ?? []
     return (0..<count).compactMap { i in
       let o = hlen + i * elen
-      guard o + 4 <= d.count else { return nil }
+      guard o + MemoryLayout<UInt32>.size <= d.count else { return nil }
       let n = Int(Bytes.u32(d, o))
       return n < tracks.count ? tracks[n].dbid : nil
     }
@@ -476,7 +461,7 @@ public final class ITunesDB {
                       playlists newPlaylists: [ITunesPlaylist], removingPlaylists removePlaylists: Set<UInt64>) {
     guard let list = trackList else { return }
     upgradeLayout()
-    let id0x24 = root.u64(0x24)
+    let id0x24 = root.u64(MHBD.id0x24)
     let now = macTime()
 
     // Old headers of the tracks being rewritten, for their play counts.
@@ -521,32 +506,31 @@ public final class ITunesDB {
 
   static let version: UInt32 = 0x30 // iTunes 9.2, what libgpod writes for every model
   static let firstTrackID: UInt32 = 52 // libgpod's FIRST_IPOD_ID
-  static let trackHeaderLength = 0x248
 
   /// Brings a database another program wrote to the layout libgpod writes:
   /// its version, album and artist lists present, and track headers at
   /// least as long as libgpod's (shorter ones lack the album/artist ids).
   func upgradeLayout() {
-    root.set32(0x10, Self.version)
-    if section(4) == nil {
-      let at = root.children.firstIndex { $0.tag == "mhsd" && $0.type == 1 }.map { $0 + 1 } ?? root.children.count
-      root.children.insert(Self.mhsd(4, Self.list("mhla")), at: at)
+    root.set32(MHBD.version, Self.version)
+    if section(MHSD.albums) == nil {
+      let at = root.children.firstIndex { $0.tag == "mhsd" && $0.type == MHSD.tracks }.map { $0 + 1 } ?? root.children.count
+      root.children.insert(Self.mhsd(MHSD.albums, Self.list("mhla")), at: at)
     }
-    if section(8) == nil {
-      let at = root.children.firstIndex { $0.tag == "mhsd" && $0.type == 4 }.map { $0 + 1 } ?? root.children.count
-      root.children.insert(Self.mhsd(8, Self.list("mhli")), at: at)
+    if section(MHSD.artists) == nil {
+      let at = root.children.firstIndex { $0.tag == "mhsd" && $0.type == MHSD.albums }.map { $0 + 1 } ?? root.children.count
+      root.children.insert(Self.mhsd(MHSD.artists, Self.list("mhli")), at: at)
     }
-    root.set32(20, UInt32(root.children.count))
-    let id0x24 = root.u64(0x24)
-    for t in trackList?.children ?? [] where t.header.count < Self.trackHeaderLength {
+    root.set32(MHBD.sectionCount, UInt32(root.children.count))
+    let id0x24 = root.u64(MHBD.id0x24)
+    for t in trackList?.children ?? [] where t.header.count < MHIT.header {
       let old = t.header.count
-      t.header += [UInt8](repeating: 0, count: Self.trackHeaderLength - old)
-      t.set32(4, UInt32(Self.trackHeaderLength))
+      t.header += [UInt8](repeating: 0, count: MHIT.header - old)
+      t.set32(Chunk.headerLength, UInt32(MHIT.header))
       // The fixed values libgpod's mk_mhit puts past the old end.
-      if old <= 0x124 { t.set64(0x124, id0x24) }
-      if old <= 0x12C { t.set32(0x12C, t.u32(0x24)) }
-      if old <= 0x134 { t.set64(0x134, 0x8080_8080_8080) }
-      if old <= 0x16C { t.set32(0x16C, 1) }
+      if old <= MHIT.id0x24 { t.set64(MHIT.id0x24, id0x24) }
+      if old <= MHIT.sizeCopy { t.set32(MHIT.sizeCopy, t.u32(MHIT.size)) }
+      if old <= MHIT.unknown0x134 { t.set64(MHIT.unknown0x134, MHIT.unknown0x134Value) }
+      if old <= MHIT.unknown0x16C { t.set32(MHIT.unknown0x16C, 1) }
     }
   }
 
@@ -559,15 +543,15 @@ public final class ITunesDB {
     for (i, t) in list.children.enumerated() {
       let id = Self.firstTrackID + UInt32(i)
       map[t.trackID] = id
-      t.set32(0x10, id)
+      t.set32(MHIT.id, id)
     }
     let lists = root.children.filter { $0.tag == "mhsd" }.compactMap { $0.children.first { $0.tag == "mhlp" } }
     for pl in lists.flatMap(\.children) where pl.tag == "mhyp" {
       // Podcast group headers (flag at +16) point at no track.
-      let items = pl.children.filter { $0.tag == "mhip" && $0.u32(16) == 0 }
+      let items = pl.children.filter { $0.tag == "mhip" && $0.u32(MHIP.groupFlag) == 0 }
       Self.removeItems(of: Set(items.map(\.itemTrackID).filter { map[$0] == nil }), from: pl)
-      for item in pl.children where item.tag == "mhip" && item.u32(16) == 0 {
-        if let id = map[item.itemTrackID] { item.set32(24, id) }
+      for item in pl.children where item.tag == "mhip" && item.u32(MHIP.groupFlag) == 0 {
+        if let id = map[item.itemTrackID] { item.set32(MHIP.trackID, id) }
       }
     }
   }
@@ -579,7 +563,7 @@ public final class ITunesDB {
     guard let tracks = trackList?.children else { return }
     var albumIDs: [String: UInt32] = [:], artistIDs: [String: UInt32] = [:], composerIDs: [String: UInt32] = [:]
     var albums: [Atom] = [], artists: [Atom] = []
-    for t in tracks where t.header.count >= 0x1F8 {
+    for t in tracks where t.header.count >= MHIT.composerIDEnd {
       let artist = t.string(MHOD.artist).nonEmpty
       var albumID: UInt32 = 0
       if let album = t.string(MHOD.album).nonEmpty {
@@ -595,7 +579,7 @@ public final class ITunesDB {
           albums.append(Self.albumItem(id: albumID, album: album, artist: by, sortArtist: sortBy))
         }
       }
-      t.set32(0x120, albumID)
+      t.set32(MHIT.albumID, albumID)
 
       var artistID: UInt32 = 0
       if let artist {
@@ -607,14 +591,14 @@ public final class ITunesDB {
           artists.append(Self.artistItem(id: artistID, artist: artist))
         }
       }
-      t.set32(0x1E0, artistID)
+      t.set32(MHIT.artistID, artistID)
 
       var composerID: UInt32 = 0
       if let composer = t.string(MHOD.composer).nonEmpty {
         composerID = composerIDs[composer] ?? UInt32(composerIDs.count + 1)
         composerIDs[composer] = composerID
       }
-      t.set32(0x1F4, composerID)
+      t.set32(MHIT.composerID, composerID)
     }
     albumList?.children = albums
     artistList?.children = artists
@@ -637,8 +621,8 @@ public final class ITunesDB {
     }
     let mhips = members.enumerated().map { Self.item(trackID: $1.trackID, position: $0, time: time) }
     mpl.children = kept + indexes + mhips
-    mpl.set32(12, UInt32(kept.count + indexes.count))
-    mpl.set32(16, UInt32(mhips.count))
+    mpl.set32(Chunk.childCount, UInt32(kept.count + indexes.count))
+    mpl.set32(MHYP.itemCount, UInt32(mhips.count))
   }
 
   /// Removes the playlist items pointing at removed tracks. Old databases
@@ -663,12 +647,12 @@ public final class ITunesDB {
     }
     if out.count != pl.children.count {
       pl.children = out
-      pl.set32(16, UInt32(out.filter { $0.tag == "mhip" }.count))
+      pl.set32(MHYP.itemCount, UInt32(out.filter { $0.tag == "mhip" }.count))
     }
   }
 
   private static func isPositionMHOD(_ a: Atom) -> Bool {
-    a.tag == "mhod" && a.type == MHOD.playlist && Bytes.u32(a.header, 8) == 44
+    a.tag == "mhod" && a.type == MHOD.playlist && Int(a.u32(Chunk.length)) == MHOD.header + MHOD.positionPayload
   }
 
   // MARK: Builders (libgpod's mk_* functions)
@@ -681,13 +665,15 @@ public final class ITunesDB {
 
   static func mhsd(_ type: UInt32, _ list: Atom) -> Atom {
     var w = ByteWriter()
-    w.tag("mhsd"); w.u32(96); w.u32(0); w.u32(type); w.zeros32(20)
+    w.tag("mhsd"); w.u32(MHSD.header); w.u32(0); w.u32(type)
+    w.pad(to: MHSD.header)
     return Atom(tag: "mhsd", header: w.bytes, children: [list])
   }
 
   static func list(_ tag: String) -> Atom {
     var w = ByteWriter()
-    w.tag(tag); w.u32(92); w.u32(0); w.zeros32(20)
+    w.tag(tag); w.u32(MHList.header); w.u32(0)
+    w.pad(to: MHList.header)
     return Atom(tag: tag, header: w.bytes)
   }
 
@@ -695,13 +681,13 @@ public final class ITunesDB {
   /// Album, artist and composer ids are set by rebuildAlbumsAndArtists.
   static func track(_ t: ITunesTrack, id: UInt32, id0x24: UInt64, added: UInt32, previous: Atom?) -> Atom {
     var w = ByteWriter()
-    w.tag("mhit"); w.u32(0x248); w.u32(0); w.u32(0)
+    w.tag("mhit"); w.u32(MHIT.header); w.u32(0); w.u32(0)
     w.u32(id)
     w.u32(1)                                    // visible
-    w.u32(0x4D50_3320)                          // filetype marker "MP3 "
+    w.u32(MHIT.fileTypeMP3)
     w.u8(0); w.u8(1)                            // type1, type2 (MP3)
     w.u8(0)                                     // compilation
-    w.u8(previous?.u8(0x1F) ?? 0)               // rating
+    w.u8(previous?.u8(MHIT.rating) ?? 0) // rating
     w.u32(added)                                // modified
     w.u32(UInt32(clamping: t.size))
     w.u32(UInt32(clamping: t.durationMS))
@@ -709,31 +695,31 @@ public final class ITunesDB {
     w.u32(UInt32(clamping: t.trackCount))
     w.u32(0)                                    // year
     w.u32(UInt32(clamping: t.bitrate))
-    w.u32(UInt32(clamping: t.sampleRate) << 16)
+    w.u32(UInt32(clamping: t.sampleRate) << 16)    // 16.16 fixed point
     w.u32(0); w.u32(0); w.u32(0); w.u32(0)      // volume, start, stop, soundcheck
-    w.u32(previous?.u32(0x50) ?? 0)             // play count
-    w.u32(previous?.u32(0x54) ?? 0)             // play count 2
-    w.u32(previous?.u32(0x58) ?? 0)             // last played
+    w.u32(previous?.playCount ?? 0) // play count
+    w.u32(previous?.u32(MHIT.playCount2) ?? 0) // play count 2
+    w.u32(previous?.u32(MHIT.lastPlayed) ?? 0) // last played
     w.u32(1); w.u32(1)                          // disc 1 of 1
     w.u32(0)                                    // drm user id
-    w.u32(previous?.u32(0x68) ?? added)         // added
-    w.u32(previous?.u32(0x6C) ?? 0)             // bookmark
+    w.u32(previous?.u32(MHIT.added) ?? added) // added
+    w.u32(previous?.u32(MHIT.bookmark) ?? 0) // bookmark
     w.u64(t.dbid)
     w.u8(0)                                     // checked
     w.u8(0)                                     // app rating
     w.u16(0)                                    // BPM
     w.u16(0)                                    // artwork count
-    w.u16(0xFFFF)                               // unk126: 0xffff for MP3
+    w.u16(MHIT.unknown126MP3)
     w.u32(0)                                    // artwork size
     w.u32(0)
     w.f32(Float(t.sampleRate))
     w.u32(0)                                    // released
-    w.u16(0x000C)                               // unk144: MP3
+    w.u16(MHIT.unknown144MP3)
     w.u16(0)                                    // explicit
     w.u32(0); w.u32(0)
-    w.u32(previous?.u32(0x9C) ?? 0)             // skip count
-    w.u32(previous?.u32(0xA0) ?? 0)             // last skipped
-    w.u8(2)                                     // has artwork: no
+    w.u32(previous?.u32(MHIT.skipCount) ?? 0) // skip count
+    w.u32(previous?.u32(MHIT.lastSkipped) ?? 0) // last skipped
+    w.u8(MHIT.artworkNo)
     w.u8(0)                                     // skip when shuffling
     w.u8(1)                                     // remember playback position (stories)
     w.u8(0)
@@ -742,26 +728,19 @@ public final class ITunesDB {
     w.u8(1)                                     // mark unplayed: no bullet
     w.u8(0)
     w.u32(0); w.u32(0)                          // unk180, pregap
-    w.u64(UInt64(Double(t.durationMS) / 1000 * Double(t.sampleRate))) // sample count
+    w.u64(UInt64(Double(t.durationMS) / Double(Units.millisecondsPerSecond) * Double(t.sampleRate))) // sample count
     w.u32(0); w.u32(0); w.u32(0)                // unk196, postgap, unk204
-    w.u32(1)                                    // media type: audio
-    w.u32(0); w.u32(0)                          // season, episode
-    w.zeros32(9)                                // 0xDC..0xFF
-    w.u16(0); w.u16(0)                          // gapless flags
-    w.zeros32(7)
-    w.u32(0)                                    // 0x120 album id
+    w.u32(MHIT.mediaTypeAudio)
+    // Season, episode, gapless flags; the album, artist, composer and image
+    // ids are set later.
+    w.pad(to: MHIT.id0x24)
     w.u64(id0x24)
     w.u32(UInt32(clamping: t.size))
-    w.u32(0); w.u64(0x808080808080); w.u32(0)
-    w.zeros32(2); w.u32(0); w.zeros32(5)
-    w.u32(0)                                    // 0x160 mhii link (artwork)
-    w.u32(0); w.u32(1); w.u32(0)
-    w.zeros32(28)
-    w.u32(0)                                    // 0x1E0 artist id
-    w.zeros32(4)
-    w.u32(0)                                    // 0x1F4 composer id
-    w.zeros32(20)
-    assert(w.bytes.count == 0x248)
+    w.pad(to: MHIT.unknown0x134)
+    w.u64(MHIT.unknown0x134Value)
+    w.pad(to: MHIT.unknown0x168)
+    w.u32(1)
+    w.pad(to: MHIT.header)
 
     var mhods = [MHOD.string(MHOD.title, t.title)]
     if !t.artist.isEmpty { mhods.append(MHOD.string(MHOD.artist, t.artist)) }
@@ -771,14 +750,14 @@ public final class ITunesDB {
     mhods.append(MHOD.string(MHOD.path, t.ipodPath))
     if !t.genre.isEmpty { mhods.append(MHOD.string(MHOD.genre, t.genre)) }
     let atom = Atom(tag: "mhit", header: w.bytes, children: mhods)
-    atom.set32(12, UInt32(mhods.count))
+    atom.set32(Chunk.childCount, UInt32(mhods.count))
     return atom
   }
 
   /// mk_mhyp + title + preferences mhods.
   static func playlist(name: String, id: UInt64, master: Bool, mhips: [Atom]) -> Atom {
     var w = ByteWriter()
-    w.tag("mhyp"); w.u32(108); w.u32(0)
+    w.tag("mhyp"); w.u32(MHYP.header); w.u32(0)
     w.u32(2)                         // mhods
     w.u32(UInt32(mhips.count))
     w.u8(master ? 1 : 0); w.u8(0); w.u8(0); w.u8(0)
@@ -787,8 +766,8 @@ public final class ITunesDB {
     w.u32(0)
     w.u16(1)                         // string mhod count
     w.u16(0)                         // podcast flag
-    w.u32(1)                         // sort order: manual
-    w.zeros32(15)
+    w.u32(MHYP.sortManual)
+    w.pad(to: MHYP.header)
     return Atom(tag: "mhyp", header: w.bytes,
                 children: [MHOD.string(MHOD.title, name), MHOD.playlistPrefs()] + mhips)
   }
@@ -796,13 +775,12 @@ public final class ITunesDB {
   /// mk_mhip with its position mhod inside (iTunes 4.9+ layout).
   static func item(trackID: UInt32, position: Int, time: UInt32) -> Atom {
     var w = ByteWriter()
-    w.tag("mhip"); w.u32(76); w.u32(0)
+    w.tag("mhip"); w.u32(MHIP.header); w.u32(0)
     w.u32(1)          // children
     w.u32(0); w.u32(0) // podcast group flag, group id
     w.u32(trackID)
     w.u32(time)
-    w.u32(0)          // podcast group ref
-    w.zeros32(10)
+    w.pad(to: MHIP.header)
     return Atom(tag: "mhip", header: w.bytes, children: [MHOD.position(position)])
   }
 
@@ -825,9 +803,13 @@ public final class ITunesDB {
       disc = t.discNumber
     }
 
+    private static let article = "the "
+    /// What digits, and titles without letters, are filed under.
+    private static let digitsLetter = UInt16(UInt8(ascii: "0"))
+
     /// "The Beatles" sorts as "Beatles, The", like iTunes.
     static func sortArtist(_ a: String) -> String {
-      a.lowercased().hasPrefix("the ") ? String(a.dropFirst(4)) + ", The" : a
+      a.lowercased().hasPrefix(article) ? String(a.dropFirst(article.count)) + ", The" : a
     }
 
     func key(_ kind: Kind) -> String {
@@ -864,9 +846,9 @@ public final class ITunesDB {
 
     /// First letter or digit, upper-cased; "0" for digits and no letter.
     static func jumpLetter(_ s: String) -> UInt16 {
-      guard let c = s.unicodeScalars.first(where: { CharacterSet.alphanumerics.contains($0) }) else { return 0x30 }
-      guard CharacterSet.letters.contains(c) else { return 0x30 }
-      return String(c).uppercased().utf16.first ?? 0x30
+      guard let c = s.unicodeScalars.first(where: { CharacterSet.alphanumerics.contains($0) }) else { return digitsLetter }
+      guard CharacterSet.letters.contains(c) else { return digitsLetter }
+      return String(c).uppercased().utf16.first ?? digitsLetter
     }
   }
 
@@ -875,24 +857,21 @@ public final class ITunesDB {
       SortKeys.ordered(kind, l.element, r.element) || (!SortKeys.ordered(kind, r.element, l.element) && l.offset < r.offset)
     }.map(\.element)
 
-    var w = ByteWriter()
-    w.tag("mhod"); w.u32(24); w.u32(UInt32(4 * sorted.count + 72)); w.u32(MHOD.libraryIndex); w.zeros32(2)
     var p = ByteWriter()
-    p.u32(kind.rawValue); p.u32(UInt32(sorted.count)); p.zeros32(10)
+    p.u32(kind.rawValue); p.u32(sorted.count)
+    p.pad(to: MHOD.indexHeader)
     var jumps: [(letter: UInt16, start: UInt32, count: UInt32)] = []
     for (i, k) in sorted.enumerated() {
       p.u32(UInt32(k.index))
       let letter = SortKeys.jumpLetter(k.key(kind))
       if jumps.last?.letter == letter { jumps[jumps.count - 1].count += 1 } else { jumps.append((letter, UInt32(i), 1)) }
     }
-    let index = Atom(tag: "mhod", header: w.bytes, payload: p.bytes)
+    let index = MHOD.atom(MHOD.libraryIndex, p.bytes)
 
-    var jw = ByteWriter()
-    jw.tag("mhod"); jw.u32(24); jw.u32(UInt32(12 * jumps.count + 40)); jw.u32(MHOD.jumpTable); jw.zeros32(2)
     var jp = ByteWriter()
     jp.u32(kind.rawValue); jp.u32(UInt32(jumps.count)); jp.zeros32(2)
     for j in jumps { jp.u16(j.letter); jp.u16(0); jp.u32(j.start); jp.u32(j.count) }
-    return [index, Atom(tag: "mhod", header: jw.bytes, payload: jp.bytes)]
+    return [index, MHOD.atom(MHOD.jumpTable, jp.bytes)]
   }
 
   // MARK: Checksum (itdb_hash58.c)
@@ -900,19 +879,24 @@ public final class ITunesDB {
   /// The iPod classic and the nano 3G/4G refuse a database without this
   /// HMAC-SHA1, keyed from the iPod's FireWire GUID.
   public static func writeHash58(_ db: inout Data, firewireID: [UInt8]) throws {
-    guard db.count >= 0x6C else { throw ITunesDBError("iTunesDB too small for a checksum") }
+    guard db.count >= MHBD.hash58End else { throw ITunesDBError("iTunesDB too small for a checksum") }
     var bytes = [UInt8](db)
-    let dbID = Array(bytes[0x18..<0x20]), unk32 = Array(bytes[0x32..<0x46])
-    for i in 0x18..<0x20 { bytes[i] = 0 }
-    for i in 0x32..<0x46 { bytes[i] = 0 }
-    for i in 0x58..<0x6C { bytes[i] = 0 }
-    Bytes.put16(&bytes, 0x30, 1) // hashing scheme: hash58
-    let hash = hash58(firewireID: firewireID, data: bytes)
-    bytes.replaceSubrange(0x58..<0x6C, with: hash)
-    bytes.replaceSubrange(0x18..<0x20, with: dbID)
-    bytes.replaceSubrange(0x32..<0x46, with: unk32)
+    let hash = MHBD.hash58..<MHBD.hash58End
+    // Computed as if these were 0, then they're put back.
+    let ignored = [MHBD.databaseID..<MHBD.databaseIDEnd, MHBD.unknown0x32..<MHBD.language]
+    let saved = ignored.map { Array(bytes[$0]) }
+    for range in ignored + [hash] { bytes.replaceSubrange(range, with: repeatElement(0, count: range.count)) }
+    Bytes.put16(&bytes, MHBD.hashingScheme, 1) // hash58
+    bytes.replaceSubrange(hash, with: hash58(firewireID: firewireID, data: bytes))
+    for (range, value) in zip(ignored, saved) { bytes.replaceSubrange(range, with: value) }
     db = Data(bytes)
   }
+
+  private static let firewireIDLength = 8
+  /// HMAC (RFC 2104): SHA-1's block, and the inner and outer pads.
+  private static let hmacBlock = 64
+  private static let hmacInnerPad: UInt8 = 0x36
+  private static let hmacOuterPad: UInt8 = 0x5C
 
   static func hash58(firewireID fw: [UInt8], data: [UInt8]) -> [UInt8] {
     func gcd(_ a: Int, _ b: Int) -> Int {
@@ -924,22 +908,20 @@ public final class ITunesDB {
     }
     func lcm(_ a: Int, _ b: Int) -> Int { a == 0 || b == 0 ? 1 : (a * b) / gcd(a, b) }
 
-    let id = fw + [UInt8](repeating: 0, count: max(0, 8 - fw.count))
-    var y = [UInt8](repeating: 0, count: 16)
-    for i in 0..<4 {
-      let l = lcm(Int(id[2 * i]), Int(id[2 * i + 1]))
-      let hi = (l & 0xFF00) >> 8, lo = l & 0xFF
-      y[4 * i] = Hash58Tables.t1[hi]; y[4 * i + 1] = Hash58Tables.t2[hi]
-      y[4 * i + 2] = Hash58Tables.t1[lo]; y[4 * i + 3] = Hash58Tables.t2[lo]
+    let id = fw + [UInt8](repeating: 0, count: max(0, firewireIDLength - fw.count))
+    // Each pair of bytes gives four, looked up from its lowest common multiple.
+    let y = stride(from: 0, to: firewireIDLength, by: 2).flatMap { i -> [UInt8] in
+      let multiple = Bytes.bigEndian(UInt16(lcm(Int(id[i]), Int(id[i + 1]))))
+      return multiple.flatMap { [Hash58Tables.t1[Int($0)], Hash58Tables.t2[Int($0)]] }
     }
-    var key = [UInt8](Insecure.SHA1.hash(data: Hash58Tables.fixed + y)) // 20 bytes
-    key += [UInt8](repeating: 0, count: 64 - key.count)
+    var key = [UInt8](Insecure.SHA1.hash(data: Hash58Tables.fixed + y))
+    key += [UInt8](repeating: 0, count: hmacBlock - key.count)
     var inner = Insecure.SHA1()
-    inner.update(data: key.map { $0 ^ 0x36 })
+    inner.update(data: key.map { $0 ^ hmacInnerPad })
     inner.update(data: data)
     let innerHash = [UInt8](inner.finalize())
     var outer = Insecure.SHA1()
-    outer.update(data: key.map { $0 ^ 0x5C })
+    outer.update(data: key.map { $0 ^ hmacOuterPad })
     outer.update(data: innerHash)
     return [UInt8](outer.finalize())
   }
@@ -955,61 +937,21 @@ extension ITunesDB {
   /// mk_mhia: one album of the mhla (mhsd 4), referenced at mhit+0x120.
   static func albumItem(id: UInt32, album: String, artist: String?, sortArtist: String?) -> Atom {
     var w = ByteWriter()
-    w.tag("mhia"); w.u32(88); w.u32(0); w.u32(0); w.u32(id); w.u64(randomID()); w.u32(2); w.zeros32(14)
+    w.tag("mhia"); w.u32(MHIA.header); w.u32(0); w.u32(0); w.u32(id); w.u64(randomID()); w.u32(MHIA.unknownValue)
+    w.pad(to: MHIA.header)
     var mhods = [MHOD.string(MHOD.albumAlbum, album)]
     if let artist { mhods.append(MHOD.string(MHOD.albumArtistName, artist)) }
     if let sortArtist { mhods.append(MHOD.string(MHOD.albumSortArtist, sortArtist)) }
     let atom = Atom(tag: "mhia", header: w.bytes, children: mhods)
-    atom.set32(12, UInt32(mhods.count))
+    atom.set32(Chunk.childCount, UInt32(mhods.count))
     return atom
   }
 
   /// mk_mhii: one artist of the mhli (mhsd 8), referenced at mhit+0x1E0.
   static func artistItem(id: UInt32, artist: String) -> Atom {
     var w = ByteWriter()
-    w.tag("mhii"); w.u32(80); w.u32(0); w.u32(1); w.u32(id); w.u64(randomID()); w.u32(2); w.zeros32(12)
+    w.tag("mhii"); w.u32(MHIA.artistHeader); w.u32(0); w.u32(1); w.u32(id); w.u64(randomID()); w.u32(MHIA.unknownValue)
+    w.pad(to: MHIA.artistHeader)
     return Atom(tag: "mhii", header: w.bytes, children: [MHOD.string(MHOD.artistName, artist)])
   }
-}
-
-enum Hash58Tables {
-  static let t1: [UInt8] = [
-    0x63, 0x7C, 0x77, 0x7B, 0xF2, 0x6B, 0x6F, 0xC5, 0x30, 0x01, 0x67, 0x2B, 0xFE, 0xD7, 0xAB, 0x76,
-    0xCA, 0x82, 0xC9, 0x7D, 0xFA, 0x59, 0x47, 0xF0, 0xAD, 0xD4, 0xA2, 0xAF, 0x9C, 0xA4, 0x72, 0xC0,
-    0xB7, 0xFD, 0x93, 0x26, 0x36, 0x3F, 0xF7, 0xCC, 0x34, 0xA5, 0xE5, 0xF1, 0x71, 0xD8, 0x31, 0x15,
-    0x04, 0xC7, 0x23, 0xC3, 0x18, 0x96, 0x05, 0x9A, 0x07, 0x12, 0x80, 0xE2, 0xEB, 0x27, 0xB2, 0x75,
-    0x09, 0x83, 0x2C, 0x1A, 0x1B, 0x6E, 0x5A, 0xA0, 0x52, 0x3B, 0xD6, 0xB3, 0x29, 0xE3, 0x2F, 0x84,
-    0x53, 0xD1, 0x00, 0xED, 0x20, 0xFC, 0xB1, 0x5B, 0x6A, 0xCB, 0xBE, 0x39, 0x4A, 0x4C, 0x58, 0xCF,
-    0xD0, 0xEF, 0xAA, 0xFB, 0x43, 0x4D, 0x33, 0x85, 0x45, 0xF9, 0x02, 0x7F, 0x50, 0x3C, 0x9F, 0xA8,
-    0x51, 0xA3, 0x40, 0x8F, 0x92, 0x9D, 0x38, 0xF5, 0xBC, 0xB6, 0xDA, 0x21, 0x10, 0xFF, 0xF3, 0xD2,
-    0xCD, 0x0C, 0x13, 0xEC, 0x5F, 0x97, 0x44, 0x17, 0xC4, 0xA7, 0x7E, 0x3D, 0x64, 0x5D, 0x19, 0x73,
-    0x60, 0x81, 0x4F, 0xDC, 0x22, 0x2A, 0x90, 0x88, 0x46, 0xEE, 0xB8, 0x14, 0xDE, 0x5E, 0x0B, 0xDB,
-    0xE0, 0x32, 0x3A, 0x0A, 0x49, 0x06, 0x24, 0x5C, 0xC2, 0xD3, 0xAC, 0x62, 0x91, 0x95, 0xE4, 0x79,
-    0xE7, 0xC8, 0x37, 0x6D, 0x8D, 0xD5, 0x4E, 0xA9, 0x6C, 0x56, 0xF4, 0xEA, 0x65, 0x7A, 0xAE, 0x08,
-    0xBA, 0x78, 0x25, 0x2E, 0x1C, 0xA6, 0xB4, 0xC6, 0xE8, 0xDD, 0x74, 0x1F, 0x4B, 0xBD, 0x8B, 0x8A,
-    0x70, 0x3E, 0xB5, 0x66, 0x48, 0x03, 0xF6, 0x0E, 0x61, 0x35, 0x57, 0xB9, 0x86, 0xC1, 0x1D, 0x9E,
-    0xE1, 0xF8, 0x98, 0x11, 0x69, 0xD9, 0x8E, 0x94, 0x9B, 0x1E, 0x87, 0xE9, 0xCE, 0x55, 0x28, 0xDF,
-    0x8C, 0xA1, 0x89, 0x0D, 0xBF, 0xE6, 0x42, 0x68, 0x41, 0x99, 0x2D, 0x0F, 0xB0, 0x54, 0xBB, 0x16,
-  ]
-  static let t2: [UInt8] = [
-    0x52, 0x09, 0x6A, 0xD5, 0x30, 0x36, 0xA5, 0x38, 0xBF, 0x40, 0xA3, 0x9E, 0x81, 0xF3, 0xD7, 0xFB,
-    0x7C, 0xE3, 0x39, 0x82, 0x9B, 0x2F, 0xFF, 0x87, 0x34, 0x8E, 0x43, 0x44, 0xC4, 0xDE, 0xE9, 0xCB,
-    0x54, 0x7B, 0x94, 0x32, 0xA6, 0xC2, 0x23, 0x3D, 0xEE, 0x4C, 0x95, 0x0B, 0x42, 0xFA, 0xC3, 0x4E,
-    0x08, 0x2E, 0xA1, 0x66, 0x28, 0xD9, 0x24, 0xB2, 0x76, 0x5B, 0xA2, 0x49, 0x6D, 0x8B, 0xD1, 0x25,
-    0x72, 0xF8, 0xF6, 0x64, 0x86, 0x68, 0x98, 0x16, 0xD4, 0xA4, 0x5C, 0xCC, 0x5D, 0x65, 0xB6, 0x92,
-    0x6C, 0x70, 0x48, 0x50, 0xFD, 0xED, 0xB9, 0xDA, 0x5E, 0x15, 0x46, 0x57, 0xA7, 0x8D, 0x9D, 0x84,
-    0x90, 0xD8, 0xAB, 0x00, 0x8C, 0xBC, 0xD3, 0x0A, 0xF7, 0xE4, 0x58, 0x05, 0xB8, 0xB3, 0x45, 0x06,
-    0xD0, 0x2C, 0x1E, 0x8F, 0xCA, 0x3F, 0x0F, 0x02, 0xC1, 0xAF, 0xBD, 0x03, 0x01, 0x13, 0x8A, 0x6B,
-    0x3A, 0x91, 0x11, 0x41, 0x4F, 0x67, 0xDC, 0xEA, 0x97, 0xF2, 0xCF, 0xCE, 0xF0, 0xB4, 0xE6, 0x73,
-    0x96, 0xAC, 0x74, 0x22, 0xE7, 0xAD, 0x35, 0x85, 0xE2, 0xF9, 0x37, 0xE8, 0x1C, 0x75, 0xDF, 0x6E,
-    0x47, 0xF1, 0x1A, 0x71, 0x1D, 0x29, 0xC5, 0x89, 0x6F, 0xB7, 0x62, 0x0E, 0xAA, 0x18, 0xBE, 0x1B,
-    0xFC, 0x56, 0x3E, 0x4B, 0xC6, 0xD2, 0x79, 0x20, 0x9A, 0xDB, 0xC0, 0xFE, 0x78, 0xCD, 0x5A, 0xF4,
-    0x1F, 0xDD, 0xA8, 0x33, 0x88, 0x07, 0xC7, 0x31, 0xB1, 0x12, 0x10, 0x59, 0x27, 0x80, 0xEC, 0x5F,
-    0x60, 0x51, 0x7F, 0xA9, 0x19, 0xB5, 0x4A, 0x0D, 0x2D, 0xE5, 0x7A, 0x9F, 0x93, 0xC9, 0x9C, 0xEF,
-    0xA0, 0xE0, 0x3B, 0x4D, 0xAE, 0x2A, 0xF5, 0xB0, 0xC8, 0xEB, 0xBB, 0x3C, 0x83, 0x53, 0x99, 0x61,
-    0x17, 0x2B, 0x04, 0x7E, 0xBA, 0x77, 0xD6, 0x26, 0xE1, 0x69, 0x14, 0x63, 0x55, 0x21, 0x0C, 0x7D,
-  ]
-  static let fixed: [UInt8] = [
-    0x67, 0x23, 0xFE, 0x30, 0x45, 0x33, 0xF8, 0x90, 0x99, 0x21, 0x07, 0xC1, 0xD0, 0x12, 0xB2, 0xA1, 0x07, 0x81,
-  ]
 }

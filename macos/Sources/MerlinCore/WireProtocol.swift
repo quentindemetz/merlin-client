@@ -31,10 +31,11 @@ public enum WireProtocol {
     public static let unknown: UInt8 = 0xFF
 
     static let names: [UInt8: String] = [
-      1: "upload_file", 2: "ping", 3: "available_space", 4: "total_size", 5: "firmware_version",
-      6: "update_playlist", 7: "update_firmware", 8: "set_date", 9: "end_synchronization", 10: "reset",
-      13: "get_file", 14: "battery_state", 16: "set_wifi", 27: "get_date", 29: "set_enabling_hours",
-      30: "mac_address", 31: "search_file", 0xFF: "unknown",
+      uploadFile: "upload_file", ping: "ping", availableSpace: "available_space", totalSize: "total_size",
+      firmwareVersion: "firmware_version", updatePlaylist: "update_playlist", updateFirmware: "update_firmware",
+      setDate: "set_date", endSynchronization: "end_synchronization", reset: "reset", getFile: "get_file",
+      batteryState: "battery_state", setWifi: "set_wifi", getDate: "get_date", setEnablingHours: "set_enabling_hours",
+      macAddress: "mac_address", searchFile: "search_file", unknown: "unknown",
     ]
 
     public static func name(_ cmd: UInt8) -> String { names[cmd] ?? "cmd\(cmd)" }
@@ -77,23 +78,36 @@ public enum WireProtocol {
     public let payload: [UInt8]
   }
 
+  static let maxPayload = 250
+  private static let crcLength = 4
+  /// What the length byte counts besides the payload: the command and the CRC.
+  private static let overhead = 1 + crcLength
+
+  /// CRC-32/MPEG-2.
+  private enum CRC {
+    static let initial: UInt32 = 0xFFFF_FFFF
+    static let polynomial: UInt32 = 0x04C1_1DB7
+    static let topBit: UInt32 = 0x8000_0000
+    static let topByteShift = 24
+  }
+
   public static func crc32MPEG2<S: Sequence>(_ bytes: S) -> UInt32 where S.Element == UInt8 {
-    var crc: UInt32 = 0xFFFF_FFFF
+    var crc = CRC.initial
     for b in bytes {
-      crc ^= UInt32(b) << 24
-      for _ in 0..<8 {
-        crc = crc & 0x8000_0000 != 0 ? (crc << 1) ^ 0x04C1_1DB7 : crc << 1
+      crc ^= UInt32(b) << CRC.topByteShift
+      for _ in 0..<Units.bitsPerByte {
+        crc = crc & CRC.topBit != 0 ? (crc << 1) ^ CRC.polynomial : crc << 1
       }
     }
     return crc
   }
 
   public static func encode(_ cmd: UInt8, _ payload: [UInt8] = []) throws -> [UInt8] {
-    guard payload.count <= 250 else {
+    guard payload.count <= maxPayload else {
       throw MerlinError("payload too large for one frame (\(payload.count) bytes)")
     }
     let body = [cmd] + payload
-    return [UInt8(payload.count + 5)] + body + le32(crc32MPEG2(body))
+    return [UInt8(payload.count + overhead)] + body + le32(crc32MPEG2(body))
   }
 
   /// Incremental decoder mirroring the app's read loop: bytes are appended,
@@ -123,17 +137,18 @@ public enum WireProtocol {
     }
 
     public func nextFrame() -> Frame? {
-      while count > 0 {
+      while head < buf.count {
         let len = Int(buf[head])
-        if len < 5 { // resync, same as the app
+        if len < WireProtocol.overhead { // resync, same as the app
           head += 1
           continue
         }
         guard count >= len + 1 else { return nil }
         let raw = Array(buf[head..<head + len + 1])
         head += len + 1
-        let body = Array(raw[1..<len - 3])
-        let expected = u32le(raw, len - 3)
+        let bodyEnd = raw.count - WireProtocol.crcLength
+        let body = Array(raw[1..<bodyEnd])
+        let expected = u32le(raw, bodyEnd)
         let actual = crc32MPEG2(body)
         if actual != expected {
           logger?(String(format: "bad CRC %08x != %08x, dropping frame", actual, expected))
@@ -146,13 +161,11 @@ public enum WireProtocol {
   }
 }
 
-func le32(_ v: UInt32) -> [UInt8] {
-  [UInt8(v & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v >> 16 & 0xFF), UInt8(v >> 24 & 0xFF)]
-}
+func le32(_ v: UInt32) -> [UInt8] { Bytes.littleEndian(v) }
 
+/// 0 past the end: the speaker's answers can be short.
 func u32le(_ b: [UInt8], _ at: Int) -> UInt32 {
-  guard at + 4 <= b.count else { return 0 }
-  return UInt32(b[at]) | UInt32(b[at + 1]) << 8 | UInt32(b[at + 2]) << 16 | UInt32(b[at + 3]) << 24
+  at + MemoryLayout<UInt32>.size <= b.count ? Bytes.u32(b, at) : 0
 }
 
 func hex(_ bytes: some Sequence<UInt8>) -> String {

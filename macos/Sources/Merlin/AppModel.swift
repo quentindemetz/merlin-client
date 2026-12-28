@@ -179,7 +179,7 @@ final class AppModel {
     let message = StatusMessage(kind: .ok, text: text)
     status = message
     Task {
-      try? await Task.sleep(for: .seconds(6))
+      try? await Task.sleep(for: Delay.notification)
       if status == message { status = nil }
     }
   }

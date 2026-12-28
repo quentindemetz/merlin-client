@@ -61,13 +61,15 @@ final class TCPConnection {
       let left = deadline - monotonic()
       if left <= 0 { return false }
       var pfd = pollfd(fd: fd, events: events, revents: 0)
-      let rc = poll(&pfd, 1, Int32(min(left, 0.1) * 1000) + 1)
+      let rc = poll(&pfd, 1, pollMilliseconds(min(left, cancelPollInterval)))
       if rc > 0 { return true }
       if rc < 0 && errno != EINTR { throw SocketFailure(errno: errno) }
     }
   }
 
-  func readAvailable(max: Int = 64 * 1024) throws -> Read {
+  private static let readSize = 1 << 16
+
+  func readAvailable(max: Int = TCPConnection.readSize) throws -> Read {
     var buf = [UInt8](repeating: 0, count: max)
     let n = Darwin.read(fd, &buf, max)
     if n > 0 { return .data(Array(buf[0..<n])) }

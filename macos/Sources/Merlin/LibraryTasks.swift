@@ -217,7 +217,7 @@ final class LibraryTasks {
       purchases.onExpect = expect
       purchases.onBytes = bytes
       let s = try purchases.fetch(items, on: speakers)
-      if !s.failed.isEmpty { throw MerlinError("\(s.added) added, \(s.failed.count) couldn't be downloaded: \(s.failed.prefix(3).joined(separator: ", "))") }
+      if !s.failed.isEmpty { throw MerlinError("\(s.added) added, \(s.failed.count) couldn't be downloaded: \(s.failed.prefix(NamesListed.failures).joined(separator: ", "))") }
       return s
     }
     switch work {
@@ -234,7 +234,7 @@ final class LibraryTasks {
     case .collection(let id):
       let s = try importer.importCollection(id)
       if !s.locked.isEmpty { _ = try protected(s.locked) }
-      if !s.failed.isEmpty { throw MerlinError("\(s.failed.count) episode(s) couldn't be downloaded: \(s.failed.prefix(3).joined(separator: ", "))") }
+      if !s.failed.isEmpty { throw MerlinError("\(s.failed.count) episode(s) couldn't be downloaded: \(s.failed.prefix(NamesListed.failures).joined(separator: ", "))") }
       return Outcome()
     case .file(let url, let destination):
       try cancel.check()
@@ -251,7 +251,7 @@ final class LibraryTasks {
       purchases.onBytes = bytes
       let s = try purchases.importPurchases(setting: setting, speakerName: speaker)
       if !s.failed.isEmpty {
-        throw MerlinError("\(s.added) added, \(s.failed.count) couldn't be copied: \(s.failed.prefix(3).joined(separator: ", "))")
+        throw MerlinError("\(s.added) added, \(s.failed.count) couldn't be copied: \(s.failed.prefix(NamesListed.failures).joined(separator: ", "))")
       }
       if s.added == 0 { say("\(speaker) has no purchase that isn't in your library already") }
       return Outcome(added: s.added)

@@ -5,8 +5,51 @@ import Foundation
 /// replaced by the given JPEG. A file without a tag gets an ID3v2.3 one.
 /// A tag that can't be parsed is replaced by one holding only the picture.
 public enum ID3 {
+  /// The tag's own header: "ID3", version (2 bytes), flags, size (4 bytes).
+  private enum Header {
+    static let length = 10
+    static let magic = Array("ID3".utf8)
+    static let major = 3
+    static let minor = 4
+    static let flags = 5
+    static let size = 6..<length
+    /// Not a version number.
+    static let invalidVersion: UInt8 = 0xFF
+  }
+
+  private enum Flag {
+    static let unsynchronised: UInt8 = 0x80
+    static let extendedHeader: UInt8 = 0x40
+    static let footer: UInt8 = 0x10
+  }
+
+  private static let v22: UInt8 = 2, v23: UInt8 = 3, v24: UInt8 = 4
+
+  /// The lengths of the parts of a frame's header.
+  private struct FrameHeader {
+    let id: Int, size: Int, total: Int
+    // swiftlint:disable:next no_magic_numbers
+    init(major: UInt8) { (id, size, total) = major == v22 ? (3, 3, 6) : (4, 4, 10) }
+  }
+
+  /// In a picture frame.
+  private enum Picture {
+    static let latin1: UInt8 = 0
+    /// UTF-16 with a byte order mark, and big-endian without.
+    static let utf16Encodings: Set<UInt8> = [1, 2]
+    static let frontCover: UInt8 = 3
+    static let minimumBody = 4
+    /// v2.2: encoding, 3-letter format, type.
+    static let v22Description = 5
+  }
+
+  /// "Syncsafe" sizes use 7 bits of each byte.
+  private static let syncsafeBits = 7
+  private static let syncsafeMask = 0x7F
+  private static let sizeLength = 4
+
   struct Tag {
-    var major: UInt8 = 3
+    var major: UInt8 = v23
     var frames: [[UInt8]] = [] // raw frames (header + body)
     var end = 0 // where the audio starts
   }
@@ -17,7 +60,7 @@ public enum ID3 {
   public static func setCover(_ jpeg: Data?, in url: URL, scratch: URL) throws {
     let handle = try FileHandle(forReadingFrom: url)
     defer { try? handle.close() }
-    let head = try handle.read(upToCount: 10) ?? Data()
+    let head = try handle.read(upToCount: Header.length) ?? Data()
     var tag = Tag()
     if let size = tagSize(head) {
       let body = [UInt8](try handle.read(upToCount: size) ?? Data())
@@ -47,7 +90,7 @@ public enum ID3 {
   public static func pictures(in url: URL) -> [Data] {
     guard let handle = try? FileHandle(forReadingFrom: url) else { return [] }
     defer { try? handle.close() }
-    let head = (try? handle.read(upToCount: 10)) ?? Data()
+    let head = (try? handle.read(upToCount: Header.length)) ?? Data()
     guard let size = tagSize(head), let body = try? handle.read(upToCount: size) else { return [] }
     let tag = parse(head: [UInt8](head), body: [UInt8](body))
     return tag.frames.filter { isPicture($0, major: tag.major) }.compactMap { pictureData($0, major: tag.major) }
@@ -58,33 +101,34 @@ public enum ID3 {
   /// The size of the tag body after the 10-byte header, if there is a tag.
   static func tagSize(_ head: Data) -> Int? {
     let h = [UInt8](head)
-    guard h.count == 10, h[0] == 0x49, h[1] == 0x44, h[2] == 0x33, h[3] < 0xFF, h[4] < 0xFF,
-          h[6...9].allSatisfy({ $0 < 0x80 }) else { return nil }
-    return syncsafe(h[6...9])
+    guard h.count == Header.length, h.starts(with: Header.magic), h[Header.major] != Header.invalidVersion,
+          h[Header.minor] != Header.invalidVersion, h[Header.size].allSatisfy({ $0 <= syncsafeMask }) else { return nil }
+    return syncsafe(h[Header.size])
   }
 
   static func parse(head: [UInt8], body raw: [UInt8]) -> Tag {
-    let major = head[3], flags = head[5]
-    var tag = Tag(major: major, end: 10 + raw.count + (major == 4 && flags & 0x10 != 0 ? 10 : 0))
-    guard (2...4).contains(major) else {
-      tag.major = 3 // unknown version: start over
+    let major = head[Header.major], flags = head[Header.flags]
+    var tag = Tag(major: major, end: Header.length + raw.count + (major == v24 && flags & Flag.footer != 0 ? Header.length : 0))
+    guard (v22...v24).contains(major) else {
+      tag.major = v23 // unknown version: start over
       return tag
     }
     var body = raw
-    if major < 4 && flags & 0x80 != 0 { body = deunsynchronise(body) }
+    if major < v24 && flags & Flag.unsynchronised != 0 { body = deunsynchronise(body) }
     var pos = 0
-    if flags & 0x40 != 0 && major >= 3 { // extended header: dropped
-      guard body.count >= 4 else { return tag }
-      pos = major == 3 ? 4 + be(body[0..<4]) : syncsafe(body[0..<4])
+    if flags & Flag.extendedHeader != 0 && major >= v23 { // extended header: dropped
+      guard body.count >= sizeLength else { return tag }
+      // v2.3 doesn't count the size itself.
+      pos = major == v23 ? sizeLength + be(body[0..<sizeLength]) : syncsafe(body[0..<sizeLength])
     }
-    let idLength = major == 2 ? 3 : 4, headerLength = major == 2 ? 6 : 10
+    let header = FrameHeader(major: major)
     var frames: [[UInt8]] = []
-    while pos + headerLength <= body.count {
-      let id = body[pos..<pos + idLength]
-      guard id.allSatisfy({ (0x30...0x39).contains($0) || (0x41...0x5A).contains($0) }) else { break } // padding
-      let sizeBytes = body[pos + idLength..<pos + idLength + (major == 2 ? 3 : 4)]
-      let size = major == 4 ? syncsafe(sizeBytes) : be(sizeBytes)
-      let end = pos + headerLength + size
+    while pos + header.total <= body.count {
+      let id = body[pos..<pos + header.id]
+      guard id.allSatisfy({ isFrameIDCharacter($0) }) else { break } // padding
+      let sizeBytes = body[pos + header.id..<pos + header.id + header.size]
+      let size = major == v24 ? syncsafe(sizeBytes) : be(sizeBytes)
+      let end = pos + header.total + size
       guard size >= 0, end <= body.count else { return Tag(major: major, frames: [], end: tag.end) } // damaged
       frames.append(Array(body[pos..<end]))
       pos = end
@@ -93,17 +137,21 @@ public enum ID3 {
     return tag
   }
 
+  private static func isFrameIDCharacter(_ c: UInt8) -> Bool {
+    (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(c) || (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(c)
+  }
+
   static func isPicture(_ frame: [UInt8], major: UInt8) -> Bool {
-    major == 2 ? frame.starts(with: Array("PIC".utf8)) : frame.starts(with: Array("APIC".utf8))
+    major == v22 ? frame.starts(with: Array("PIC".utf8)) : frame.starts(with: Array("APIC".utf8))
   }
 
   static func pictureData(_ frame: [UInt8], major: UInt8) -> Data? {
-    let body = Array(frame.dropFirst(major == 2 ? 6 : 10))
-    guard body.count > 4 else { return nil }
-    let utf16 = body[0] == 1 || body[0] == 2
+    let body = Array(frame.dropFirst(FrameHeader(major: major).total))
+    guard body.count > Picture.minimumBody else { return nil }
+    let utf16 = Picture.utf16Encodings.contains(body[0])
     var i: Int
-    if major == 2 {
-      i = 1 + 3 + 1 // encoding, format, type
+    if major == v22 {
+      i = Picture.v22Description
     } else {
       guard let zero = body[1...].firstIndex(of: 0) else { return nil }
       i = zero + 1 + 1 // MIME, type
@@ -124,12 +172,13 @@ public enum ID3 {
   // MARK: Writing
 
   static func pictureFrame(_ jpeg: Data, major: UInt8) -> [UInt8] {
-    if major == 2 {
-      let body = [0] + Array("JPG".utf8) + [3, 0] + [UInt8](jpeg) // latin-1, JPG, front cover, no description
-      return Array("PIC".utf8) + [UInt8(body.count >> 16 & 0xFF), UInt8(body.count >> 8 & 0xFF), UInt8(body.count & 0xFF)] + body
+    if major == v22 {
+      // Encoding, format, type, empty description
+      let body = [Picture.latin1] + Array("JPG".utf8) + [Picture.frontCover, 0] + [UInt8](jpeg)
+      return Array("PIC".utf8) + toBE(body.count).suffix(FrameHeader(major: major).size) + body
     }
-    let body = [0] + Array("image/jpeg".utf8) + [0, 3, 0] + [UInt8](jpeg)
-    let size = major == 4 ? toSyncsafe(body.count) : toBE(body.count)
+    let body = [Picture.latin1] + Array("image/jpeg".utf8) + [0, Picture.frontCover, 0] + [UInt8](jpeg)
+    let size = major == v24 ? toSyncsafe(body.count) : toBE(body.count)
     return Array("APIC".utf8) + size + [0, 0] + body
   }
 
@@ -137,15 +186,20 @@ public enum ID3 {
 
   static func serialize(_ tag: Tag) -> [UInt8] {
     let frames = tag.frames.flatMap { $0 }
-    return Array("ID3".utf8) + [tag.major, 0, 0] + toSyncsafe(frames.count + padding) + frames + [UInt8](repeating: 0, count: padding)
+    return Header.magic + [tag.major, 0, 0] + toSyncsafe(frames.count + padding) + frames + [UInt8](repeating: 0, count: padding)
   }
 
   // MARK: Integers
 
-  static func syncsafe(_ b: ArraySlice<UInt8>) -> Int { b.reduce(0) { $0 << 7 | Int($1 & 0x7F) } }
-  static func be(_ b: ArraySlice<UInt8>) -> Int { b.reduce(0) { $0 << 8 | Int($1) } }
-  static func toSyncsafe(_ n: Int) -> [UInt8] { [21, 14, 7, 0].map { UInt8(n >> $0 & 0x7F) } }
-  static func toBE(_ n: Int) -> [UInt8] { [24, 16, 8, 0].map { UInt8(n >> $0 & 0xFF) } }
+  static func syncsafe(_ b: ArraySlice<UInt8>) -> Int { b.reduce(0) { $0 << syncsafeBits | (Int($1) & syncsafeMask) } }
+  static func be(_ b: ArraySlice<UInt8>) -> Int { b.reduce(0) { $0 << Units.bitsPerByte | Int($1) } }
+  static func toSyncsafe(_ n: Int) -> [UInt8] {
+    (0..<sizeLength).reversed().map { UInt8(n >> ($0 * syncsafeBits) & syncsafeMask) }
+  }
+  static func toBE(_ n: Int) -> [UInt8] { Bytes.bigEndian(UInt32(n)) }
+
+  /// The byte unsynchronisation puts a 0 after.
+  private static let syncByte: UInt8 = 0xFF
 
   /// Undoes ID3v2.3 unsynchronisation (FF 00 -> FF).
   static func deunsynchronise(_ b: [UInt8]) -> [UInt8] {
@@ -154,7 +208,7 @@ public enum ID3 {
     var i = 0
     while i < b.count {
       out.append(b[i])
-      if b[i] == 0xFF, i + 1 < b.count, b[i + 1] == 0 { i += 1 }
+      if b[i] == syncByte, i + 1 < b.count, b[i + 1] == 0 { i += 1 }
       i += 1
     }
     return out

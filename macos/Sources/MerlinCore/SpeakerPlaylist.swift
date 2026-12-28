@@ -17,6 +17,8 @@ public protocol SpeakerPlanContent {
 /// their folders). Every node needs a <uuid>.jpg cover and every track a
 /// <uuid>.mp3; the 128x128 covers are made in coverDir for each sync.
 public struct SpeakerPlaylist: SpeakerPlanContent {
+  /// Ends a shortened title.
+  static let ellipsis = "..."
   static let titleBytes = 63 // longest title the server sends; it shortens with "..."
   /// How many tracks "Dernier ajouts" lists.
   static let recentCount = 20
@@ -88,6 +90,7 @@ public struct SpeakerPlaylist: SpeakerPlanContent {
   }
 
   @discardableResult
+  // swiftlint:disable:next function_body_length
   public func build(_ plan: inout JSONObject, say: (String) -> Void = { _ in }) throws -> Summary {
     guard let text = plan["playlistText"] as? String else { throw MerlinError("plan has no playlistText") }
     guard case .array(let top) = try OrderedJSON.parse(text) else { throw MerlinError("the speaker playlist is not a list") }
@@ -254,10 +257,10 @@ public struct SpeakerPlaylist: SpeakerPlanContent {
     if t.utf8.count <= titleBytes { return t }
     var cut = ""
     for ch in t {
-      if cut.utf8.count + String(ch).utf8.count > 60 { break }
+      if cut.utf8.count + String(ch).utf8.count > titleBytes - ellipsis.utf8.count { break }
       cut.append(ch)
     }
-    return cut.trimmingCharacters(in: .whitespaces) + "..."
+    return cut.trimmingCharacters(in: .whitespaces) + ellipsis
   }
 
   /// Section and folder names compare without case or accents.

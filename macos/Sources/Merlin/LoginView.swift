@@ -12,20 +12,20 @@ struct LoginView: View {
   @ViewState private var busy = false
 
   var body: some View {
-    VStack(spacing: 20) {
+    VStack(spacing: Layout.Spacing.section) {
       Image(systemName: "hifispeaker.fill")
-        .font(.system(size: 56))
+        .font(.system(size: Layout.Symbol.login))
         .foregroundStyle(.tint)
-      VStack(spacing: 4) {
+      VStack(spacing: Layout.Spacing.tight) {
         Text("Merlin").font(.largeTitle.bold())
-        Text(reason).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
+        Text(reason).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: Layout.Width.paragraph)
       }
       Form {
         TextField("Email", text: $email, prompt: Text("you@example.com")).textContentType(.username)
         SecureField("Password", text: $password, prompt: Text("Required")).textContentType(.password)
       }
       .formStyle(.grouped)
-      .frame(width: 360)
+      .frame(width: Layout.Width.form)
       .fixedSize(horizontal: false, vertical: true)
       Button {
         busy = true
@@ -34,7 +34,7 @@ struct LoginView: View {
           busy = false
         }
       } label: {
-        Text("Log In").frame(width: 120)
+        Text("Log In").frame(width: Layout.Width.button)
       }
       .buttonStyle(.borderedProminent)
       .controlSize(.large)
@@ -43,7 +43,7 @@ struct LoginView: View {
       Text("Your password is sent to Hello Merlin only; it is never stored.")
         .font(.caption).foregroundStyle(.secondary)
     }
-    .padding(40)
+    .padding(Layout.Spacing.prompt)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 }

@@ -39,25 +39,41 @@ public enum CoverImage {
     try writeSpeakerJPEG(flatten(image, width: size, height: size, fill: true), to: dest)
   }
 
+  /// How far apart, per colour component (0 to 255), covers that look the
+  /// same can be.
+  private static let sameThreshold = 6.0
+
+  /// The badge with a track's number, relative to the cover's side.
+  private enum Badge {
+    static let diameter = 0.47
+    static let margin = 0.04
+    static let opacity = 0.72
+    static let ringOpacity = 0.9
+    static let ringWidth = 0.015625 // 1/64
+    /// Around the number, relative to the badge.
+    static let inset = 0.2
+    static let longInset = 0.14
+    /// Numbers longer than this get the smaller inset.
+    static let shortDigits = 2
+  }
+
   /// Whether two covers show the same picture: compared on 16x16
   /// thumbnails, so re-encoded copies of the same art still match.
   public static func looksSame(_ a: URL, _ b: URL) -> Bool {
     guard let x = fingerprint(a), let y = fingerprint(b), x.count == y.count else { return false }
     let diff = zip(x, y).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
-    return Double(diff) / Double(x.count) <= 6 // out of 255
+    return Double(diff) / Double(x.count) <= sameThreshold
   }
 
   static func fingerprint(_ url: URL, side: Int = 16) -> [UInt8]? {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
           let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-          let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
-                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+          let ctx = RGBA.context(width: side, height: side, packed: true) else { return nil }
     ctx.interpolationQuality = .medium
     ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
     guard let data = ctx.data else { return nil }
-    let bytes = UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: side * side * 4)
-    return bytes.enumerated().filter { $0.offset % 4 != 3 }.map(\.element) // RGB
+    let bytes = UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: side * side * RGBA.bytesPerPixel)
+    return bytes.enumerated().filter { $0.offset % RGBA.bytesPerPixel != RGBA.alphaOffset }.map(\.element)
   }
 
   /// Puts `number` on the cover, in a round badge at the bottom right
@@ -68,21 +84,20 @@ public enum CoverImage {
       throw MerlinError("can't read the image \(url.lastPathComponent)")
     }
     let w = image.width, h = image.height
-    guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
+    guard let ctx = RGBA.context(width: w, height: h) else {
       throw MerlinError("can't draw the cover")
     }
     ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-    let side = Double(min(w, h)), d = side * 0.47, margin = side * 0.04
+    let side = Double(min(w, h)), d = side * Badge.diameter, margin = side * Badge.margin
     let circle = CGRect(x: Double(w) - d - margin, y: margin, width: d, height: d) // CG's origin is bottom left
-    ctx.setFillColor(CGColor(gray: 0, alpha: 0.72))
+    ctx.setFillColor(CGColor(gray: 0, alpha: Badge.opacity))
     ctx.fillEllipse(in: circle)
-    ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.9))
-    ctx.setLineWidth(max(1, side / 64))
-    ctx.strokeEllipse(in: circle.insetBy(dx: side / 128, dy: side / 128))
+    ctx.setStrokeColor(CGColor(gray: 1, alpha: Badge.ringOpacity))
+    let ring = side * Badge.ringWidth
+    ctx.setLineWidth(max(1, ring))
+    ctx.strokeEllipse(in: circle.insetBy(dx: ring / 2, dy: ring / 2))
     let text = String(number)
-    let box = circle.insetBy(dx: d * (text.count > 2 ? 0.14 : 0.2), dy: d * 0.2)
+    let box = circle.insetBy(dx: d * (text.count > Badge.shortDigits ? Badge.longInset : Badge.inset), dy: d * Badge.inset)
     Media.drawFitted(text, in: ctx, box: box)
     guard let out = ctx.makeImage() else { throw MerlinError("can't draw the cover") }
     try writeSpeakerJPEG(out, to: url)
@@ -104,34 +119,30 @@ public enum CoverImage {
   /// 8k + 4, green to 4k + 2.
   static func snappedToRGB565(_ image: CGImage) throws -> CGImage {
     let w = image.width, h = image.height
-    guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+    guard let ctx = RGBA.context(width: w, height: h, packed: true),
           let data = ctx.data else {
       throw MerlinError("can't draw the cover")
     }
     ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
     let px = data.assumingMemoryBound(to: UInt8.self)
-    for i in stride(from: 0, to: w * h * 4, by: 4) {
-      px[i] = Self.snap(px[i], bits: 5)
-      px[i + 1] = Self.snap(px[i + 1], bits: 6)
-      px[i + 2] = Self.snap(px[i + 2], bits: 5)
+    for i in stride(from: 0, to: w * h * RGBA.bytesPerPixel, by: RGBA.bytesPerPixel) {
+      px[i] = Self.snap(px[i], bits: RGB565.redBits)
+      px[i + 1] = Self.snap(px[i + 1], bits: RGB565.greenBits)
+      px[i + 2] = Self.snap(px[i + 2], bits: RGB565.blueBits)
     }
     guard let out = ctx.makeImage() else { throw MerlinError("can't draw the cover") }
     return out
   }
 
   static func snap(_ v: UInt8, bits: Int) -> UInt8 {
-    let step = 1 << (8 - bits)
-    return UInt8(min(Int(v) / step * step + step / 2, 255))
+    let step = 1 << (RGBA.bitsPerComponent - bits)
+    return UInt8(min(Int(v) / step * step + step / 2, RGBA.maxComponent))
   }
 
   /// Draws on an opaque sRGB canvas (no alpha in JPEGs; transparent PNGs
   /// get a white background).
   static func flatten(_ image: CGImage, width: Int, height: Int, fill: Bool) throws -> CGImage {
-    guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
+    guard let ctx = RGBA.context(width: width, height: height) else {
       throw MerlinError("can't draw the cover")
     }
     ctx.setFillColor(CGColor(gray: 1, alpha: 1))

@@ -21,7 +21,7 @@ final class BackupModel {
   @ObservationIgnored private var changedDuringRun = false
 
   /// Quiet time after the last change before an automatic backup.
-  static let autoDelay: Duration = .seconds(90)
+  static let autoDelay: Duration = .seconds(90) // swiftlint:disable:this no_magic_numbers
 
   init(app: AppModel) {
     self.app = app
@@ -115,7 +115,7 @@ final class BackupModel {
       msg += s.transferred > 0 ? " (\(s.transferred) file(s), \(Self.bytes(s.transferredBytes)) sent)" : " (nothing new to send)"
       if !s.missing.isEmpty { msg += "; \(s.missing.count) file(s) missing from the library folder weren't backed up" }
       remember("Backed up \(Date().formatted(date: .abbreviated, time: .shortened)): \(s.files) file(s), \(Self.bytes(s.bytes))")
-      if manual || !s.missing.isEmpty { s.missing.isEmpty ? app.notify(msg) : app.fail(msg) }
+      if manual || !s.missing.isEmpty { report(msg, error: !s.missing.isEmpty, to: app) }
     case .failure(let error as LibraryBackup.OtherLibrary):
       if manual, confirmReplace(error.manifest) { return await backUp(manual: true, replacing: true) }
       finish("Backup not made: \(error.userMessage)", error: true)
@@ -183,7 +183,7 @@ final class BackupModel {
       guard app.openLibrary(at: dir) else { return }
       var msg = "Library restored in \(dir.path) (\(s.files) file(s), \(Self.bytes(s.bytes)))"
       if !s.missing.isEmpty { msg += "; \(s.missing.count) file(s) weren't in the backup" }
-      s.missing.isEmpty ? app.notify(msg) : app.fail(msg)
+      report(msg, error: !s.missing.isEmpty, to: app)
       app.section = .library
     case .failure(let error) where error is CancellationError:
       app.notify("Restore cancelled — restoring into the same folder again picks up where it stopped")
@@ -196,9 +196,13 @@ final class BackupModel {
 
   // MARK: Helpers
 
+  private func report(_ message: String, error: Bool, to app: AppModel) {
+    if error { app.fail(message) } else { app.notify(message) }
+  }
+
   private func finish(_ message: String, error: Bool) {
     if error { remember(message) }
-    error ? app?.fail(message) : app?.notify(message)
+    if error { app?.fail(message) } else { app?.notify(message) }
   }
 
   private func remember(_ text: String) {

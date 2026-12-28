@@ -38,7 +38,7 @@ public final class Speaker {
 
   public static let defaultHost = "192.168.4.1"
   public static let defaultPort = 50_000
-  static let chunkSize = 100 * 1024 // same chunking as the app when streaming files
+  static let chunkSize = 102_400 // 100 KiB, same chunking as the app when streaming files
   // Live speaker timings (logs): commands answer in ~5-400 ms, data streams at
   // ~800 KB/s. Limits are a comfortable margin above that, not the app's
   // open-ended waits, so a dead link is noticed (and recovered) quickly.
@@ -98,8 +98,9 @@ public final class Speaker {
 
   public func firmwareVersion() throws -> String {
     let p = try request(Cmd.firmwareVersion).payload
-    guard p.count >= 4 else { return "?" }
-    return "\(p[0]).\(p[1]).\(UInt16(p[2]) | UInt16(p[3]) << 8)"
+    let patchOffset = 2 // major, minor, then patch on two bytes
+    guard p.count >= patchOffset + MemoryLayout<UInt16>.size else { return "?" }
+    return "\(p[0]).\(p[1]).\(Bytes.u16(p, patchOffset))"
   }
 
   public func batteryState() throws -> (level: Int, charging: Bool) {
@@ -107,10 +108,12 @@ public final class Speaker {
     return (Int(p.first ?? 0), p.count > 1 && p[1] != 0)
   }
 
+  private static let macLength = 6
+
   /// The app formats the MAC as six *decimal* octets joined by ":" (and
   /// reports it to the backend that way), so keep that format.
   public func macAddress() throws -> String {
-    try request(Cmd.macAddress).payload.prefix(6).map(String.init).joined(separator: ":")
+    try request(Cmd.macAddress).payload.prefix(Self.macLength).map(String.init).joined(separator: ":")
   }
 
   /// The speaker clock holds local wall-clock time encoded as if it were UTC.
@@ -150,7 +153,8 @@ public final class Speaker {
   }
 
   public func endSynchronization() throws { _ = try request(Cmd.endSynchronization) }
-  public func reset() throws { _ = try request(Cmd.reset, timeout: 5) }
+  private static let resetTimeout = 5.0
+  public func reset() throws { _ = try request(Cmd.reset, timeout: Self.resetTimeout) }
 
   /// Asks the speaker to (re)build its library from an uploaded playlist JSON.
   public func updatePlaylist(_ filename: String, timeout: Double = Speaker.playlistTimeout) throws {
@@ -180,10 +184,17 @@ public final class Speaker {
       // like getFile. The app's code (1.20.5) reads the hash right after the
       // name; accept that layout too in case older firmware sends it.
       let nameLen = p.count > 1 ? Int(p[1]) : 0
-      let rest = p.count > 2 + nameLen ? Array(p[(2 + nameLen)...]) : []
+      let nameStart = 2
+      let rest = Array(p.dropFirst(nameStart + nameLen))
       var fileSize: UInt32?
       var sha: [UInt8]?
-      if rest.count == 36 { fileSize = u32le(rest, 0); sha = Array(rest[4...]) } else if rest.count == 32 { sha = rest }
+      let sizeLength = MemoryLayout<UInt32>.size
+      if rest.count == sizeLength + SHA256Digest.byteCount {
+        fileSize = u32le(rest, 0)
+        sha = Array(rest[sizeLength...])
+      } else if rest.count == SHA256Digest.byteCount {
+        sha = rest
+      }
       return SearchResult(found: true, size: fileSize, sha256: sha.flatMap { verify ? hex($0) : nil }, raw: hex(p))
     case 1:
       return SearchResult(found: false, size: nil, sha256: nil, raw: hex(p))
@@ -192,13 +203,15 @@ public final class Speaker {
     }
   }
 
+  private static let maxNameLength = 200
+
   /// Uploads data under filename (skipped by the speaker when it already
   /// holds the same name and SHA-256). `timeout` bounds the final
   /// acknowledgement once all bytes are sent (the speaker verifies the hash).
   public func upload(_ filename: String, _ data: Data, timeout: Double? = nil,
                      progress: ((Int, Int) -> Void)? = nil) throws -> UploadResult {
     let name = Array(filename.utf8)
-    guard name.count <= 200 else { throw MerlinError("filename too long") }
+    guard name.count <= Self.maxNameLength else { throw MerlinError("filename too long") }
     let header = [UInt8(name.count)] + name + le32(UInt32(data.count)) + Array(SHA256.hash(data: data))
     var status = try request(Cmd.uploadFile, header, timeout: options.ackTimeout).payload.first
     if status == 1 { return .alreadyPresent }
@@ -221,7 +234,7 @@ public final class Speaker {
     }
     log("   streamed \(filename): \(bytes.count) B")
     // +1 s/MB (observed: 0.14 s for 4.5 MB)
-    let ack = timeout ?? min(options.ackTimeout + Double(bytes.count / 1_000_000), Self.maxTimeout)
+    let ack = timeout ?? min(options.ackTimeout + Double(bytes.count / Units.bytesPerMegabyte), Self.maxTimeout)
     status = try waitFor(Cmd.uploadFile, timeout: ack).payload.first
     guard status == 1 else {
       throw SpeakerError.refused("upload \(filename): \(WireProtocol.statusName(Cmd.uploadFile, status))")
@@ -249,9 +262,9 @@ public final class Speaker {
     guard p.first == 0, p.count >= 2 else {
       throw SpeakerError.refused("getFile \(filename) failed: status=\(p.first.map(String.init) ?? "?")")
     }
-    let nameLen = Int(p[1])
-    let size = Int(u32le(p, 2 + nameLen))
-    let sha = Array(p.dropFirst(6 + nameLen).prefix(32))
+    let sizeOffset = 2 + Int(p[1]) // after the status, the name's length and the name
+    let size = Int(u32le(p, sizeOffset))
+    let sha = Array(p.dropFirst(sizeOffset + MemoryLayout<UInt32>.size).prefix(SHA256Digest.byteCount))
     let data = Data(try readRaw(size, timeout: timeout))
     guard Array(SHA256.hash(data: data)) == sha else { throw SpeakerError.refused("getFile \(filename): SHA-256 mismatch") }
     return data
@@ -276,7 +289,7 @@ public final class Speaker {
     let deadline = started + timeout
     while true {
       while let frame = decoder.nextFrame() {
-        log("<- \(Cmd.name(frame.cmd)) \(describeResponse(frame)) [\(Int(((monotonic() - started) * 1000).rounded()))ms]")
+        log("<- \(Cmd.name(frame.cmd)) \(describeResponse(frame)) [\(millisecondsSince(started))ms]")
         if frame.cmd == cmd { return frame }
         if frame.cmd == Cmd.unknown {
           throw SpeakerError.refused("speaker rejected cmd \(cmd) (CMD_UNKNOWN, status=\(frame.payload.first.map(String.init) ?? "nil"))")
@@ -347,7 +360,7 @@ public final class Speaker {
     func text(_ b: ArraySlice<UInt8>) -> String { String(decoding: b, as: UTF8.self) }
     switch cmd {
     case Cmd.uploadFile:
-      guard let n = p.first.map(Int.init), p.count >= 5 + n else { return "\(p.count) B" }
+      guard let n = p.first.map(Int.init), p.count >= 1 + n + MemoryLayout<UInt32>.size else { return "\(p.count) B" }
       return "\(text(p[1..<1 + n])) (\(u32le(p, 1 + n)) B)"
     case Cmd.searchFile: return "\(text(p.dropFirst())) verify=\(p.first == 1)"
     case Cmd.updatePlaylist, Cmd.updateFirmware, Cmd.getFile: return text(p[...])
@@ -358,9 +371,12 @@ public final class Speaker {
       f.dateFormat = "yyyy-MM-dd HH:mm:ss"
       return "\(f.string(from: Date(timeIntervalSince1970: TimeInterval(u32le(p, 0))))) (local, sent as UTC)"
     case Cmd.setEnablingHours:
-      guard p.count == 8 else { return "\(p.count) B" }
-      let t = stride(from: 0, to: 8, by: 2).map { String(format: "%02d:%02d", p[$0], p[$0 + 1]) }
-      return "\(t[0])-\(t[1]), \(t[2])-\(t[3])"
+      // Two windows, each with a start and an end (hour, minute).
+      let windowsLength = 8
+      guard p.count == windowsLength else { return "\(p.count) B" }
+      let times = stride(from: 0, to: p.count, by: 2).map { String(format: "%02d:%02d", p[$0], p[$0 + 1]) }
+      let windows = stride(from: 0, to: times.count, by: 2).map { "\(times[$0])-\(times[$0 + 1])" }
+      return windows.joined(separator: ", ")
     default: return p.isEmpty ? "" : "\(p.count) B"
     }
   }

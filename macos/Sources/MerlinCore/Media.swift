@@ -44,8 +44,12 @@ public struct MediaInfo {
     self.hasCover = hasCover
   }
 
+  /// What the speaker plays.
+  private static let speakerSampleRate = 44_100
+  private static let speakerMaxBitRate = 192_000
+
   public var isSpeakerReady: Bool {
-    codec == "mp3" && sampleRate == 44_100 && (1...2).contains(channels) && bitRate > 0 && bitRate <= 192_000
+    codec == "mp3" && sampleRate == Self.speakerSampleRate && (1...2).contains(channels) && bitRate > 0 && bitRate <= Self.speakerMaxBitRate
   }
 }
 
@@ -60,6 +64,7 @@ public struct Media: MediaTools {
   public static let qualityKbps = 256
   public static let coverSize = 128
   static let defaultCoverColor: UInt32 = 0xF2A900
+  // swiftlint:disable:next no_magic_numbers
   static let folderColors: [UInt32] = [0xE4572E, 0x2E86AB, 0x8E44AD, 0x27AE60, 0xD35400, 0xC0392B, 0x16A085, 0x34495E]
 
   public init() {}
@@ -153,17 +158,24 @@ public struct Media: MediaTools {
 
   // MARK: Drawing
 
+  /// Space around a cover's text.
+  private static let textMargin: CGFloat = 8
+  /// Font sizes tried, and how close to the best one is enough.
+  private static let minFontSize: CGFloat = 4
+  private static let maxFontSize: CGFloat = 96
+  private static let fontSizePrecision: CGFloat = 0.5
+
   static func drawCover(_ dest: URL, color: UInt32, text: String?) throws {
     let size = coverSize
-    guard let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
-                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
+    guard let ctx = RGBA.context(width: size, height: size) else {
       throw MerlinError("can't draw cover")
     }
-    func c(_ shift: UInt32) -> CGFloat { CGFloat((color >> shift) & 0xFF) / 255 }
-    ctx.setFillColor(CGColor(srgbRed: c(16), green: c(8), blue: c(0), alpha: 1))
-    ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
-    if let text, !text.isEmpty { drawFitted(text, in: ctx, box: CGRect(x: 8, y: 8, width: size - 16, height: size - 16)) }
+    // 0xRRGGBB
+    let rgb = Bytes.bigEndian(color).dropFirst().map { CGFloat($0) / CGFloat(RGBA.maxComponent) }
+    ctx.setFillColor(CGColor(srgbRed: rgb[0], green: rgb[1], blue: rgb[2], alpha: 1))
+    let cover = CGRect(x: 0, y: 0, width: size, height: size)
+    ctx.fill(cover)
+    if let text, !text.isEmpty { drawFitted(text, in: ctx, box: cover.insetBy(dx: textMargin, dy: textMargin)) }
     guard let image = ctx.makeImage() else { throw MerlinError("can't draw cover") }
     try CoverImage.writeSpeakerJPEG(image, to: dest)
   }
@@ -202,8 +214,8 @@ public struct Media: MediaTools {
                                                                 CGSize(width: box.width, height: .greatestFiniteMagnitude), nil)
       return needed.height <= box.height
     }
-    var lo: CGFloat = 4, hi: CGFloat = 96
-    while hi - lo > 0.5 {
+    var lo = minFontSize, hi = maxFontSize
+    while hi - lo > fontSizePrecision {
       let mid = (lo + hi) / 2
       if fits(mid) { lo = mid } else { hi = mid }
     }
@@ -221,12 +233,15 @@ public struct Media: MediaTools {
     CTFrameDraw(frame, ctx)
   }
 
+  private static let crcInitial: UInt32 = 0xFFFF_FFFF
+  private static let crcPolynomial: UInt32 = 0xEDB8_8320 // reflected
+
   /// Standard CRC-32 (zlib's), used to pick folder colors.
   static func crc32(_ bytes: [UInt8]) -> UInt32 {
-    var crc: UInt32 = 0xFFFF_FFFF
+    var crc = crcInitial
     for b in bytes {
       crc ^= UInt32(b)
-      for _ in 0..<8 { crc = crc & 1 != 0 ? (crc >> 1) ^ 0xEDB8_8320 : crc >> 1 }
+      for _ in 0..<Units.bitsPerByte { crc = crc & 1 != 0 ? (crc >> 1) ^ crcPolynomial : crc >> 1 }
     }
     return ~crc
   }

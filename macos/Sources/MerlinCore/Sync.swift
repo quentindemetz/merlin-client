@@ -17,7 +17,17 @@ public final class Sync: @unchecked Sendable {
   /// the speaker rebooting under the Mac's other traffic, which the traffic
   /// filter now prevents, so retries are quick.
   public static let linkRetries = 8
+  /// Seconds between looks for internet access, for a ping's answer, and
+  /// between connection attempts.
+  private static let internetPollInterval = 3.0
+  private static let pingTimeout = 3.0
+  private static let connectRetryPause = 2.0
+  private static let reportAttempts = 3
+  /// How much of the log Merlin gets.
+  private static let reportedLogLines = 200
+
   public struct Timing: Sendable {
+    // swiftlint:disable:next no_magic_numbers
     public var backoff: [Double] = [1, 1, 2, 2, 3, 3, 5, 5] // before each retry (22 s total)
     public var linkWindow = 5.0 // seconds allowed per reconnect attempt
     public var internetWait = 15.0
@@ -151,7 +161,7 @@ public final class Sync: @unchecked Sendable {
     let deadline = Date().addingTimeInterval(timing.internetWait)
     while !backend.reachable() {
       if Date() > deadline { return false }
-      Thread.sleep(forTimeInterval: min(3, timing.internetWait))
+      Thread.sleep(forTimeInterval: min(Self.internetPollInterval, timing.internetWait))
     }
     return true
   }
@@ -363,7 +373,7 @@ public final class Sync: @unchecked Sendable {
         wifi.rejoinSpeaker()
       }
       speaker = try connectWithRetry(timeout: timing.linkWindow)
-      try speaker!.ping(timeout: min(speakerOptions.ackTimeout, 3))
+      try speaker!.ping(timeout: min(speakerOptions.ackTimeout, Self.pingTimeout))
       if connectedOnce {
         reconnects += 1
         log("Reconnected to the speaker")
@@ -387,7 +397,7 @@ public final class Sync: @unchecked Sendable {
         if Date() > deadline {
           throw SpeakerError.link("speaker not reachable at \(speakerOptions.host):\(speakerOptions.port): \(e.message)")
         }
-        try cancel.sleep(min(2, timeout))
+        try cancel.sleep(min(Self.connectRetryPause, timeout))
       }
     }
   }
@@ -398,7 +408,7 @@ public final class Sync: @unchecked Sendable {
   private func networkSnapshot() -> String {
     let ip = MacNetwork.ipv4(of: "en0")
     let route = (try? Shell.run("/sbin/route", ["-n", "get", "default"]))?.text ?? ""
-    let gw = route.range(of: #"gateway: (\S+)"#, options: .regularExpression).map { route[$0].dropFirst(9) }
+    let gw = route.range(of: #"(?<=gateway: )\S+"#, options: .regularExpression).map { route[$0] }
     return "mac wifi ip=\(ip ?? "none") default gw=\(gw.map(String.init) ?? "none")"
   }
 
@@ -521,10 +531,11 @@ public final class Sync: @unchecked Sendable {
   /// Weekday window then weekend window; a disabled window is sent as
   /// 10:00-10:00, exactly like the app.
   static func enablingHours(_ slot: JSONObject) -> (Speaker.Window, Speaker.Window) {
-    let off: Speaker.Window = ((10, 0), (10, 0))
+    let offTime = (10, 0)
+    let off: Speaker.Window = (offTime, offTime)
     func hm(_ key: String) -> (Int, Int) {
       let parts = (slot.str(key) ?? "").split(separator: ":").map { Int($0) ?? 0 }
-      return (parts.first ?? 10, parts.count > 1 ? parts[1] : 0)
+      return (parts.first ?? offTime.0, parts.count > 1 ? parts[1] : offTime.1)
     }
     let week = slot.flag("weekDayActive") ? (hm("weekDayStart"), hm("weekDayStop")) : off
     let weekend = slot.flag("weekEndActive") ? (hm("weekEndStart"), hm("weekEndStop")) : off
@@ -554,13 +565,13 @@ public final class Sync: @unchecked Sendable {
 
   private func reportBody(_ report: Report) -> JSONObject {
     var body = report
-    body["logs"] = Array(logs.suffix(200))
+    body["logs"] = Array(logs.suffix(Self.reportedLogLines))
     return body
   }
 
   private func sendReport(_ id: String, _ report: Report) {
     var lastError: Error?
-    for attempt in 0..<3 {
+    for attempt in 0..<Self.reportAttempts {
       Thread.sleep(forTimeInterval: Double(attempt))
       do {
         try backend.reportSynchro(id: id, body: reportBody(report))
@@ -665,7 +676,7 @@ public final class SyncLog: SyncOutput, @unchecked Sendable {
   public func line(_ text: String) { print(text + "\n") }
 
   public var lines: [String] {
-    lock.withLock { _lines.last == "" ? Array(_lines.dropLast()) : _lines }
+    lock.withLock { _lines.last?.isEmpty == true ? Array(_lines.dropLast()) : _lines }
   }
 
   public var text: String { lines.joined(separator: "\n") }

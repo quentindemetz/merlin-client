@@ -9,6 +9,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # On Linux, so it doesn't wait for a Mac runner. Keep the version in step
+  # with macos/lint.sh, which checks it.
+  lint:
+    runs-on: ubuntu-latest
+    container: ghcr.io/realm/swiftlint:0.65.1
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run SwiftLint
+        run: macos/lint.sh
+
   macos:
     runs-on: macos-latest
     timeout-minutes: 20

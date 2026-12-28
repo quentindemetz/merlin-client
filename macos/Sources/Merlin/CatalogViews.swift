@@ -59,7 +59,7 @@ struct SearchField: View {
 
   var body: some View {
     let focused = focus ?? $ownFocus
-    HStack(spacing: 6) {
+    HStack(spacing: Layout.Spacing.snug) {
       Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
       TextField(prompt, text: $text)
         .textFieldStyle(.plain)
@@ -74,9 +74,9 @@ struct SearchField: View {
           .help("Clear")
       }
     }
-    .padding(.horizontal, 10)
-    .padding(.vertical, 7)
-    .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+    .padding(.horizontal, Layout.Spacing.row)
+    .padding(.vertical, Layout.Spacing.field)
+    .background(.quaternary.opacity(Layout.fieldOpacity), in: RoundedRectangle(cornerRadius: Layout.fieldRadius))
   }
 }
 
@@ -90,8 +90,8 @@ struct SearchView: View {
       // A field of its own: .searchable on a view swapped into the split
       // view's detail never reaches the window toolbar on macOS.
       SearchField(prompt: "Search the catalog", text: $app.searchText, focus: $fieldFocused, onSubmit: submit)
-      .padding(.horizontal, 16)
-      .padding(.vertical, 10)
+      .padding(.horizontal, Layout.Spacing.large)
+      .padding(.vertical, Layout.Spacing.row)
       Divider()
       NavigationStack(path: $app.searchPath) {
         Group {
@@ -119,7 +119,7 @@ struct SearchView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .environment(\.openRoute) { CatalogRoute.open($0, in: &app.searchPath) }
     // The sidebar keeps the focus after a click on "Search": take it just after.
-    .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { fieldFocused = true } }
+    .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + Delay.focus) { fieldFocused = true } }
     .onChange(of: app.searchFocusRequest) { fieldFocused = true }
   }
 
@@ -140,7 +140,7 @@ struct SearchView: View {
 struct ItemList<Header: View>: View {
   let sections: [CatalogSection]
   /// The collection being shown, so its episodes go to its folder.
-  var collection: String? = nil
+  var collection: String?
   let header: Header
 
   @Environment(AppModel.self) private var app
@@ -232,9 +232,9 @@ struct DetailHeader: View {
   let description: String?
 
   var body: some View {
-    HStack(alignment: .top, spacing: 16) {
-      Artwork(url: imageURL, symbol: symbol, size: 96)
-      VStack(alignment: .leading, spacing: 6) {
+    HStack(alignment: .top, spacing: Layout.Spacing.large) {
+      Artwork(url: imageURL, symbol: symbol, size: Layout.Cover.catalogHeader)
+      VStack(alignment: .leading, spacing: Layout.Spacing.snug) {
         Text(title).font(.title2.bold()).textSelection(.enabled)
         ForEach(lines, id: \.self) { Text($0).foregroundStyle(.secondary) }
         if let description {
@@ -243,7 +243,7 @@ struct DetailHeader: View {
       }
       Spacer(minLength: 0)
     }
-    .padding(.vertical, 8)
+    .padding(.vertical, Layout.Spacing.small)
     .selectionDisabled()
   }
 }
@@ -338,10 +338,10 @@ struct ContentDetailView: View {
     Loading(key: [id, String(app.contentVersion)], "Loading…", load: { [backend = app.backend] in try backend.content(id) }) { c, _ in
       let credits = [c.text("author").map { "by \($0)" }, c.text("narrator").map { "read by \($0)" }, CatalogFormat.ages(c)]
         .compactMap { $0 }.joined(separator: " · ")
-      let meta = [CatalogFormat.duration(of: c), c["audio_size"] != nil ? String(format: "%.1f MB", Double(c.int("audio_size")) / 1_048_576) : nil]
+      let meta = [CatalogFormat.duration(of: c), c["audio_size"] != nil ? String(format: "%.1f MB", Double(c.int("audio_size")) / Double(Units.bytesPerMebibyte)) : nil]
         .compactMap { $0 }.joined(separator: " · ")
       ScrollView {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Layout.Spacing.large) {
           DetailHeader(title: c.text("title") ?? "Episode", imageURL: CatalogFormat.imageURL(c), symbol: "headphones",
                        lines: [credits, meta].filter { !$0.isEmpty }, description: c.text("description"))
           HStack {
@@ -363,7 +363,7 @@ struct ContentDetailView: View {
             }
           }
         }
-        .padding(20)
+        .padding(Layout.Spacing.section)
         .frame(maxWidth: .infinity, alignment: .leading)
       }
       .navigationTitle(c.text("title") ?? "Episode")

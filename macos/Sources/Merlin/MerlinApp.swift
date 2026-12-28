@@ -10,7 +10,7 @@ struct MerlinApp: App {
     Window("Merlin", id: "main") {
       RootView()
         .environment(delegate.model)
-        .frame(minWidth: 820, minHeight: 520)
+        .frame(minWidth: Layout.Width.window, minHeight: Layout.Height.window)
         .task { await delegate.model.start() }
     }
     .commands {
@@ -87,6 +87,9 @@ struct MerlinApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+  /// How long quitting waits for a sync to stop, in seconds.
+  nonisolated private static let quitTimeout = 90.0
+
   let model = AppModel()
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -115,7 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     model.status = StatusMessage(kind: .busy, text: "Reconnecting and reporting before quitting…")
     DispatchQueue.global().async {
-      session.waitUntilFinished(timeout: 90)
+      session.waitUntilFinished(timeout: Self.quitTimeout)
       DispatchQueue.main.async { sender.reply(toApplicationShouldTerminate: true) }
     }
     return .terminateLater
@@ -177,7 +180,7 @@ struct MainView: View {
           .tag(SidebarItem.ipod)
         }
       }
-      .navigationSplitViewColumnWidth(min: 200, ideal: 230)
+      .navigationSplitViewColumnWidth(min: Layout.Width.listMin, ideal: Layout.Width.sidebarIdeal)
     } detail: {
       let section = app.section ?? .library
       let _ = app.libraryVersion
@@ -231,7 +234,7 @@ struct StatusBar: View {
 
   var body: some View {
     if let status = app.status {
-      HStack(spacing: 8) {
+      HStack(spacing: Layout.Spacing.small) {
         switch status.kind {
         case .busy: ProgressView().controlSize(.small)
         case .ok: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
@@ -244,8 +247,8 @@ struct StatusBar: View {
         }
       }
       .font(.callout)
-      .padding(.horizontal, 12)
-      .padding(.vertical, 7)
+      .padding(.horizontal, Layout.Spacing.medium)
+      .padding(.vertical, Layout.Spacing.field)
       .background(.bar)
       .overlay(alignment: .top) { Divider() }
       .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -260,8 +263,8 @@ struct TasksBar: View {
   var body: some View {
     let tasks: LibraryTasks = app.tasks
     if tasks.isBusy {
-      VStack(alignment: .leading, spacing: 5) {
-        HStack(spacing: 8) {
+      VStack(alignment: .leading, spacing: Layout.Spacing.compact) {
+        HStack(spacing: Layout.Spacing.small) {
           Text(tasks.total > 1 ? "\(tasks.finished + 1) of \(tasks.total): \(tasks.current?.title ?? "…")" : tasks.current?.title ?? "…")
             .lineLimit(1)
           Spacer()
@@ -282,8 +285,8 @@ struct TasksBar: View {
         }
       }
       .font(.callout)
-      .padding(.horizontal, 12)
-      .padding(.vertical, 8)
+      .padding(.horizontal, Layout.Spacing.medium)
+      .padding(.vertical, Layout.Spacing.small)
       .background(.bar)
       .overlay(alignment: .top) { Divider() }
     }
@@ -302,7 +305,7 @@ struct TasksBar: View {
       if left >= 1 {
         let d = DateComponentsFormatter()
         d.unitsStyle = .abbreviated
-        d.allowedUnits = left >= 3600 ? [.hour, .minute] : left >= 60 ? [.minute] : [.second]
+        d.allowedUnits = left >= Double(Units.secondsPerHour) ? [.hour, .minute] : left >= Double(Units.secondsPerMinute) ? [.minute] : [.second]
         parts.append("about \(d.string(from: left) ?? "") left")
       }
     }
