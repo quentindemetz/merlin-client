@@ -23,8 +23,8 @@ final class SyncSession {
   private(set) var homeSSID: String?
   private(set) var errorMessage: String?
   private(set) var aborting = false
-  /// Where the transfer to the speaker stands, once it has started.
-  private(set) var progress: SyncProgress?
+  /// Where it stands, step by step.
+  private(set) var progress = SyncProgress()
 
   @ObservationIgnored let log = SyncLog()
   @ObservationIgnored private let cancel = CancelToken()
@@ -89,6 +89,7 @@ final class SyncSession {
   func start() {
     let sync: Sync = sync
     let finished = finished
+    let log = log
     let thread = Thread { [weak self] in
       var outcome: State = .done
       var message: String?
@@ -98,11 +99,12 @@ final class SyncSession {
         outcome = .aborted
       } catch {
         outcome = .failed
-        message = error.userMessage
+        message = (error as? SyncFailure)?.advice ?? error.userMessage
+        log.line("Error: \(error.userMessage)")
       }
       DispatchQueue.main.async {
         guard let self else { return }
-        if outcome == .aborted { self.log.line("Aborted.") } else if let message { self.log.line("Error: \(message)") }
+        if outcome == .aborted { self.log.line("Aborted.") }
         self.errorMessage = message
         if self.state == .running { self.state = outcome }
         self.reporting = false

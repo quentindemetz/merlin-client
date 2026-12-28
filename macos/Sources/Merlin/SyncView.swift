@@ -99,15 +99,30 @@ struct SyncView: View {
 struct SessionView: View {
   let session: SyncSession
   @Environment(AppModel.self) private var app
+  @AppStorage("showSyncDetails") private var showDetails = false
+
+  /// Not fixedSize(), which blanks the window when this text wraps.
+  private static let subtitleLines = 3
 
   var body: some View {
-    VStack(spacing: 0) {
+    Group {
       if let waiting = session.waiting, session.isRunning {
         SpeakerPrompt(waiting: waiting, home: session.homeSSID)
       } else {
-        header
-        Divider()
-        LogView(lines: session.lines)
+        VStack(spacing: 0) {
+          header
+          Divider()
+          if showDetails {
+            VSplitView {
+              steps.frame(minHeight: Layout.Height.syncPane)
+              LogView(lines: session.lines).frame(minHeight: Layout.Height.syncPane)
+            }
+          } else {
+            steps
+          }
+          Divider()
+          footer
+        }
       }
     }
     .toolbar {
@@ -121,39 +136,48 @@ struct SessionView: View {
     }
   }
 
-  private var header: some View {
-    VStack(spacing: 0) {
-      statusRow
-      if let p = session.progress, session.isRunning {
-        TransferProgress(progress: p)
-          .padding([.horizontal, .bottom])
+  private var steps: some View {
+    ScrollViewReader { proxy in
+      ScrollView {
+        SyncStepsView(progress: session.progress)
+          .padding(Layout.Spacing.page)
+          .frame(maxWidth: Layout.Width.page, alignment: .leading)
+          .frame(maxWidth: .infinity)
+      }
+      // The current step stays in sight, also when the log takes half the room.
+      .onAppear {
+        DispatchQueue.main.async { if let shownStep { proxy.scrollTo(shownStep, anchor: .center) } }
+      }
+      .onChange(of: shownStep) { _, step in
+        if let step { withAnimation { proxy.scrollTo(step, anchor: .center) } }
       }
     }
   }
 
-  private var statusRow: some View {
+  /// The step to look at: the running one, or the one that ended the transfer.
+  private var shownStep: SyncStep? {
+    let steps = session.progress.steps
+    return (steps.first { $0.status == .failed || $0.status == .stopped } ?? session.progress.running)?.id
+  }
+
+  private var header: some View {
     HStack(spacing: Layout.Spacing.medium) {
       Group {
         switch session.state {
-        case .running: ProgressView().controlSize(.small)
+        case .running: Image(systemName: "arrow.triangle.2.circlepath.circle.fill").foregroundStyle(.tint)
         case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
         case .failed: Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
         case .aborted: Image(systemName: "stop.circle.fill").foregroundStyle(.orange)
         }
       }
-      .font(.title2)
+      .font(.title)
       VStack(alignment: .leading, spacing: Layout.Spacing.line) {
-        Text(title).font(.headline)
-        if session.reporting {
-          Text("Reconnecting and reporting to Merlin…").font(.caption).foregroundStyle(.secondary)
-        } else if session.state == .failed {
-          Text(session.errorMessage ?? "See the log below.").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+        Text(title).font(.title3.bold())
+        if let subtitle {
+          Text(subtitle).font(.callout).foregroundStyle(.secondary).lineLimit(Self.subtitleLines)
         }
       }
       Spacer()
-      if session.state == .failed {
-        Button("Show Logs") { app.openLogs() }
-      }
       if session.isFinished {
         Button("Done") { app.syncSession = nil }
           .keyboardShortcut(.defaultAction)
@@ -163,61 +187,48 @@ struct SessionView: View {
     .padding()
   }
 
+  /// For those who want to know more.
+  private var footer: some View {
+    HStack {
+      Button { showDetails.toggle() } label: {
+        Label(showDetails ? "Hide Details" : "Show Details", systemImage: showDetails ? "chevron.down" : "chevron.right")
+      }
+      .help("The transfer's log, file by file")
+      Spacer()
+      if showDetails {
+        Button("Open Log Files") { app.openLogs() }
+          .help("The full exchanges with the speaker and with Merlin")
+      }
+    }
+    .buttonStyle(.borderless)
+    .padding(.horizontal)
+    .padding(.vertical, Layout.Spacing.small)
+  }
+
   private var title: String {
+    let speaker = app.currentSpeaker?.name ?? "your speaker"
     switch session.state {
-    case .running: return session.aborting ? "Aborting…" : "Transferring…"
-    case .done: return "Transfer complete"
-    case .failed: return "Transfer failed"
-    case .aborted: return "Transfer aborted"
+    case .running: return session.aborting ? "Stopping…" : "Sending your library to \(speaker)"
+    case .done: return "\(speaker.capitalizedFirst) is up to date"
+    case .failed: return "The transfer didn't finish"
+    case .aborted: return "Transfer stopped"
+    }
+  }
+
+  private var subtitle: String? {
+    switch session.state {
+    case .running:
+      if let left = session.progress.secondsLeft { return "\(TimeLeft.text(left)) left".capitalizedFirst }
+      return session.progress[.audio].status == .done ? "Almost done" : "Working out what to send…"
+    case .done: return session.reporting ? "You can use the speaker again." : nil
+    case .failed: return session.errorMessage
+    case .aborted: return "What was already sent is kept for next time."
     }
   }
 }
 
-/// Bar under the session header: files and bytes sent, and time left.
-struct TransferProgress: View {
-  let progress: SyncProgress
-
-  private static let remaining: DateComponentsFormatter = {
-    let f = DateComponentsFormatter()
-    f.unitsStyle = .abbreviated
-    f.allowedUnits = [.hour, .minute, .second]
-    f.maximumUnitCount = 2
-    return f
-  }()
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: Layout.Spacing.tight) {
-      ProgressView(value: min(max(progress.fraction, 0), 1))
-      HStack {
-        Text(detail).monospacedDigit()
-        Spacer()
-        Text(timeLeft).monospacedDigit()
-      }
-      .font(.caption)
-      .foregroundStyle(.secondary)
-      if let current = progress.current {
-        Text(current).font(.caption2).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
-      }
-    }
-  }
-
-  private var detail: String {
-    let files = "\(progress.filesDone) of \(progress.filesTotal) files"
-    switch progress.phase {
-    case .checking: return "Checking what's on the speaker · \(files)"
-    case .uploading:
-      let done = ByteCountFormatter.string(fromByteCount: Int64(progress.bytesDone), countStyle: .file)
-      let total = ByteCountFormatter.string(fromByteCount: Int64(progress.bytesTotal), countStyle: .file)
-      return "\(files) · \(done) of \(total)"
-    }
-  }
-
-  private var timeLeft: String {
-    guard progress.phase == .uploading else { return "" }
-    if progress.bytesDone >= progress.bytesTotal { return "Applying the playlist…" }
-    guard let eta = progress.secondsLeft, eta.isFinite, let text = Self.remaining.string(from: max(eta.rounded(), 1)) else { return "Estimating time left…" }
-    return "About \(text) left"
-  }
+private extension String {
+  var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
 /// The one thing the user has to do. The Mac joins by itself as soon as the

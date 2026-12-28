@@ -59,6 +59,21 @@ public struct SyncFailure: LocalizedError, CustomStringConvertible {
 
   public var errorDescription: String? { message }
   public var description: String { message }
+
+  /// What happened and what to do about it, without the technical details.
+  public var advice: String {
+    if message.contains("NOT_ENOUGH_SPACE") { return "The speaker is full. Uncheck some folders and start again." }
+    switch code.prefix(while: \.isNumber) {
+    case "508", "509":
+      return "The speaker stopped answering. Keep it charged and close to this Mac, then start again: what was already sent is kept."
+    case "510":
+      return "The speaker can't be reached. Check that it's on and that its Wi-Fi is active, then start again."
+    case "503", "601", "602":
+      return "The speaker refused its new library. Start again with “Check every file on the speaker” turned on."
+    default:
+      return message
+    }
+  }
 }
 
 extension Error {

@@ -35,7 +35,10 @@ public struct DeviceAudio {
     cacheDir.appendingPathComponent(device.rawValue).appendingPathComponent("\(t.id).mp3")
   }
 
+  /// onConverted: how many conversions are over, out of how many, and the
+  /// title of the last one. Called from several threads, one at a time.
   public func files(for tracks: [MediaLibrary.Track], device: Device, cancel: CancelToken? = nil,
+                    onConverted: (@Sendable (Int, Int, String) -> Void)? = nil,
                     say: @escaping (String) -> Void = { _ in }) throws -> Result {
     var result = Result()
     var todo: [MediaLibrary.Track] = []
@@ -55,6 +58,7 @@ public struct DeviceAudio {
     try FileManager.default.createDirectory(at: cacheDir.appendingPathComponent(device.rawValue), withIntermediateDirectories: true)
     let target = device == .speaker ? "the speaker" : "the iPod"
     say("Converting \(todo.count) file(s) to MP3 for \(target)…")
+    onConverted?(0, todo.count, "")
     let lock = NSLock() // guards done, outcomes and say
     nonisolated(unsafe) var done = 0
     nonisolated(unsafe) var outcomes: [String: Swift.Result<URL, Error>] = [:]
@@ -67,6 +71,7 @@ public struct DeviceAudio {
       lock.withLock {
         outcomes[t.id] = outcome
         done += 1
+        onConverted?(done, todo.count, t.title)
         if case .success = outcome { say("  converted \(done)/\(todo.count): \(t.title)") }
       }
     }

@@ -78,6 +78,8 @@ enum Layout {
 
   enum Height {
     static let window: CGFloat = 520
+    /// The steps, and the log under them.
+    static let syncPane: CGFloat = 140
     static let checklistMin: CGFloat = 120
     static let checklistMax: CGFloat = 280
   }

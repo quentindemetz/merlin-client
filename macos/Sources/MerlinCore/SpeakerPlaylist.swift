@@ -3,7 +3,9 @@ import Foundation
 /// Rewrites a synchro plan before it goes to the speaker (Sync calls it
 /// right after Merlin answers).
 public protocol SpeakerPlanContent {
-  func apply(to plan: inout JSONObject, say: (String) -> Void) throws
+  /// onConverted: see DeviceAudio.
+  func apply(to plan: inout JSONObject, say: (String) -> Void,
+             onConverted: @escaping @Sendable (Int, Int, String) -> Void) throws -> SpeakerPlaylist.Summary
 }
 
 /// The speaker gets the library: Merlin's plan keeps its sections (and
@@ -60,6 +62,8 @@ public struct SpeakerPlaylist: SpeakerPlanContent {
   public struct Summary: Equatable {
     public var folders = 0
     public var tracks = 0
+    /// Tracks left out: they couldn't be converted.
+    public var failed = 0
   }
 
   let library: MediaLibrary
@@ -84,14 +88,17 @@ public struct SpeakerPlaylist: SpeakerPlanContent {
 
   public static func target(_ settingID: String) -> String { "speaker:\(settingID)" }
 
-  public func apply(to plan: inout JSONObject, say: (String) -> Void) throws {
-    let s = try build(&plan, say: say)
+  public func apply(to plan: inout JSONObject, say: (String) -> Void,
+                    onConverted: @escaping @Sendable (Int, Int, String) -> Void) throws -> Summary {
+    let s = try build(&plan, say: say, onConverted: onConverted)
     say("Sending \(s.tracks) episode(s) in \(s.folders) folder(s) from your library")
+    return s
   }
 
   @discardableResult
   // swiftlint:disable:next function_body_length
-  public func build(_ plan: inout JSONObject, say: (String) -> Void = { _ in }) throws -> Summary {
+  public func build(_ plan: inout JSONObject, say: (String) -> Void = { _ in },
+                    onConverted: (@Sendable (Int, Int, String) -> Void)? = nil) throws -> Summary {
     guard let text = plan["playlistText"] as? String else { throw MerlinError("plan has no playlistText") }
     guard case .array(let top) = try OrderedJSON.parse(text) else { throw MerlinError("the speaker playlist is not a list") }
 
@@ -164,13 +171,14 @@ public struct SpeakerPlaylist: SpeakerPlanContent {
     let synced = library.syncedFolders(target)
     var messages: [String] = []
     let lock = NSLock()
-    let sendable = try audio.files(for: synced.flatMap(\.1), device: .speaker, cancel: cancel) { msg in
+    let sendable = try audio.files(for: synced.flatMap(\.1), device: .speaker, cancel: cancel, onConverted: onConverted) { msg in
       lock.withLock { messages.append(msg) }
     }
     messages.forEach(say)
     audio.prune(keeping: Set(library.allTracks().map(\.id)))
 
     var summary = Summary()
+    summary.failed = sendable.failed.count
     var recent: [(Int, OrderedJSON)] = []
     for (folder, tracks) in synced {
       let available = tracks.filter { sendable.files[$0.id] != nil }
@@ -206,8 +214,8 @@ public struct SpeakerPlaylist: SpeakerPlanContent {
       }
       for t in available {
         let cover = coverDir.appendingPathComponent("\(t.id).jpg")
-        files.append(file("image", cover, t.title))
-        var audio = file("audio", sendable.files[t.id]!, t.title)
+        files.append(file("image", cover, t.title, artist: t.artist ?? folder.title))
+        var audio = file("audio", sendable.files[t.id]!, t.title, artist: t.artist ?? folder.title)
         audio["filename"] = "\(t.id).mp3"
         files.append(audio)
         let node = OrderedJSON.object([
@@ -237,8 +245,10 @@ public struct SpeakerPlaylist: SpeakerPlanContent {
     return summary
   }
 
-  private func file(_ type: String, _ url: URL, _ title: String) -> JSONObject {
-    ["type": type, "filename": url.lastPathComponent, "title": title, "path": url.path]
+  private func file(_ type: String, _ url: URL, _ title: String, artist: String? = nil) -> JSONObject {
+    var f: JSONObject = ["type": type, "filename": url.lastPathComponent, "title": title, "path": url.path]
+    f["artist"] = artist
+    return f
   }
 
   /// The tags' track numbers when every track has its own, else 1, 2, 3...

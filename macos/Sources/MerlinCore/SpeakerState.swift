@@ -15,6 +15,9 @@ struct SpeakerState: Codable, Equatable {
   /// File name -> SHA-256 of its content (hex).
   var files: [String: String] = [:]
 
+  /// How long it last took to rebuild its library.
+  var playlistSeconds: Double?
+
   /// Recorded in place of the hash when what the speaker holds is unsure (an
   /// upload that didn't finish): only comparing contents settles it.
   static let unsure = ""

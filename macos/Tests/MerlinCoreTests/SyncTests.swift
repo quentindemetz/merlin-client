@@ -416,7 +416,7 @@ final class SyncTests {
   @Test func theSpaceCheckDoesntCheckFilesTwice() throws {
     fake.put("a1.mp3", [UInt8](audio))
     fake.availableSpace = 100_000
-    #expect(try asked { try sync().run() } == 3, "both files, then u1.jpg again as it's sent")
+    #expect(try asked { try sync().run() } == 2)
     #expect(fake.file("u1.jpg") == "JPEGDATA")
     #expect(try asked { try sync().run() } == 0)
   }
@@ -489,17 +489,82 @@ final class SyncTests {
     #expect(fake.file("u1.jpg") == "JPEGDATA")
   }
 
-  @Test func progressCoversEveryByte() throws {
+  /// Every state a sync goes through, repeats aside.
+  func progress(of make: (@escaping (SyncProgress) -> Void) -> Sync) -> (all: [SyncProgress], error: Error?) {
     let seen = Locked<[SyncProgress]>([])
-    try sync(onProgress: { p in seen.mutate { $0.append(p) } }).run()
-    let all = seen.value
+    let sync = make { p in seen.mutate { $0.append(p) } }
+    do { try sync.run() } catch { return (seen.value, error) }
+    return (seen.value, nil)
+  }
+
+  @Test func progressGoesThroughTheStepsInOrder() throws {
+    let all = progress { sync(onProgress: $0) }.all
+    var order: [SyncStep] = []
+    for step in all.compactMap(\.running?.id) where order.last != step { order.append(step) }
+    #expect(order == SyncStep.allCases)
+    #expect(all.allSatisfy { p in p.steps.count { $0.status == .running } <= 1 })
     let last = try #require(all.last)
-    #expect(last.phase == .uploading)
-    #expect(last.filesDone == 2 && last.filesTotal == 2)
-    #expect(last.bytesTotal == audio.count + 8)
-    #expect(last.bytesDone == last.bytesTotal)
-    #expect(zip(all, all.dropFirst()).allSatisfy { $0.bytesDone <= $1.bytesDone }, "progress never goes back")
-    #expect(all.contains { $0.bytesDone > 0 && $0.bytesDone < 250_000 }, "reported within a file")
+    #expect(last.steps.allSatisfy { $0.status == .done })
+    #expect(last[.check].summary == "2 files to send")
+  }
+
+  @Test func progressCoversEveryByte() throws {
+    let all = progress { sync(onProgress: $0) }.all
+    let sent = all.map { $0[.audio] }
+    #expect(sent.last?.filesDone == 1 && sent.last?.filesTotal == 1)
+    #expect(sent.last?.bytesDone == audio.count && sent.last?.bytesTotal == audio.count)
+    #expect(zip(sent, sent.dropFirst()).allSatisfy { $0.bytesDone <= $1.bytesDone }, "progress never goes back")
+    #expect(sent.contains { $0.bytesDone > 0 && $0.bytesDone < audio.count }, "reported within a file")
+    #expect(all.last?[.artwork].bytesDone == 8)
+  }
+
+  @Test func progressNamesTitlesAndArtistsButTheReportDoesnt() throws {
+    var files = backend.plan.objs("fileList")
+    files[0]["artist"] = "Henri Dès"
+    backend.plan["fileList"] = files
+    let out = Captured()
+    let all = progress { sync(out: out, onProgress: $0) }.all
+    #expect(all.contains { $0[.audio].current == "Le loup · Henri Dès" })
+    #expect(all.contains { $0[.artwork].current == "Contes" })
+    #expect(out.text.contains("Le loup · Henri Dès (a1.mp3) uploaded"))
+    #expect(!(lastReport["logs"] as? [String] ?? []).contains { $0.contains("Henri Dès") })
+  }
+
+  @Test func progressEstimatesWhatIsLeft() throws {
+    let first = progress { sync(onProgress: $0) }.all
+    let sending = try #require(first.first { $0[.artwork].status == .running })
+    #expect((sending[.audio].secondsLeft ?? 0) > 0, "known before its turn")
+    #expect((sending.secondsLeft ?? 0) >= sending[.audio].secondsLeft!)
+    #expect(sending[.playlist].expectedSeconds == nil)
+    let second = progress { sync(onProgress: $0) }.all
+    #expect(second.last?[.playlist].expectedSeconds != nil, "as long as last time")
+    #expect(second.last?[.audio].summary == "Nothing new to send")
+  }
+
+  @Test func theStepThatFailsIsMarked() throws {
+    fake.uploadRefusal = 2 // NOT_ENOUGH_SPACE
+    let (all, error) = progress { sync(onProgress: $0) }
+    #expect((error as? SyncFailure)?.advice.contains("Uncheck some folders") == true)
+    let last = try #require(all.last)
+    #expect(last[.check].status == .done)
+    #expect(last[.artwork].status == .failed)
+    #expect(last[.audio].status == .waiting)
+    #expect(last[.finish].status == .done, "still goes back online")
+  }
+
+  @Test func aHitchIsShownWhileItLasts() throws {
+    fake.silentUploads = [2] // the audio, the first time
+    let all = progress { sync(ackTimeout: 0.2, onProgress: $0) }.all
+    #expect(all.contains { $0.notice?.contains("Reconnecting") == true && $0[.audio].status == .running })
+    #expect(all.last?.notice == nil)
+    #expect(all.last?[.audio].status == .done)
+  }
+
+  @Test func paceStartsAsExpectedThenFollowsReality() {
+    var pace = PaceEstimator(total: 100)
+    #expect(pace.secondsLeft == 100)
+    for _ in 0..<50 { pace.record(cost: 1, seconds: 2) } // twice as slow
+    #expect(abs(pace.secondsLeft - 100) < 3)
   }
 
   @Test func estimatorStartsFromThePriorAndLearnsBothCosts() {
@@ -522,14 +587,6 @@ final class SyncTests {
     for _ in 0..<200 { e.record(bytes: 8_000, seconds: 0.7) }
     #expect(abs(e.model.perMB - TransferEstimator.priorSecondsPerMB) < 0.1)
     #expect(abs(e.model.fixed - 0.7) < 0.05)
-  }
-
-  @Test func progressCarriesAnEstimateOnceAFileIsDone() throws {
-    let seen = Locked<[SyncProgress]>([])
-    try sync(onProgress: { p in seen.mutate { $0.append(p) } }).run()
-    let all = seen.value
-    #expect(all.first { $0.filesDone == 0 }?.secondsLeft == nil)
-    #expect(all.last?.secondsLeft == 0)
   }
 
   @Test func abortIsReportedAsUserAbort() {

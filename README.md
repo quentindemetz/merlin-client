@@ -206,6 +206,12 @@ credentials, settings and file list). The app then asks you to switch the
 speaker on and press its **Wifi / Transfert** button, joins the speaker's
 network, transfers, goes back to your usual network and reports the result.
 
+The page shows seven steps (prepare, connect, check, album art, stories and
+music, the speaker's library, reconnect), each with its progress and time left,
+and the title being sent. *Show Details* adds the log, and from there the log
+files. How long the speaker takes to rebuild its library is remembered to
+estimate the next time.
+
 Nothing talks to the Merlin API while the Mac is on the speaker's Wi-Fi. The
 report is sent once the Mac is back online. If Merlin isn't reachable within
 15 s, the report is saved and sent at the next sync.
