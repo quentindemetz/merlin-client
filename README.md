@@ -15,6 +15,7 @@ until commit `f956b00`; the git history still has it.
 cd macos
 ./build-app.sh            # → build/Merlin.app (add --install to copy it to /Applications)
 ./test.sh                 # core tests (fake speaker, real pf helper script against a fake pfctl)
+./test.sh --sanitize=thread    # the same, looking for data races (or =address, for memory errors)
 ./lint.sh                 # SwiftLint, as an error for anything it finds (--fix corrects what it can)
 ```
 

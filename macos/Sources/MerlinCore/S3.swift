@@ -56,25 +56,25 @@ public struct AWSCredentials: Sendable, Equatable {
 public enum SigV4 {
   /// Adds x-amz-date and Authorization to req, signing host and every header
   /// already set. `payloadHash` must also be sent as x-amz-content-sha256.
-  public static func sign(_ req: inout URLRequest, credentials: AWSCredentials, region: String, payloadHash: String, date: Date = Date()) {
+  public static func sign(_ req: inout URLRequest, credentials: AWSCredentials, region: String, payloadHash: String, date: Date = Date()) throws {
     let stamp = timestamp(date)
     let day = String(stamp.prefix(while: { $0 != "T" }))
     req.setValue(stamp, forHTTPHeaderField: "x-amz-date")
     req.setValue(payloadHash, forHTTPHeaderField: "x-amz-content-sha256")
-    let url = req.url!
+    guard let url = req.url, let host = url.host else { throw MerlinError("can't sign a request without a host") }
     var headers: [String: String] = [:]
     for (k, v) in req.allHTTPHeaderFields ?? [:] {
       headers[k.lowercased()] = v.trimmingCharacters(in: .whitespaces).split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
     }
-    headers["host"] = url.port.map { "\(url.host!):\($0)" } ?? url.host!
-    let names = headers.keys.sorted()
-    let signed = names.joined(separator: ";")
+    headers["host"] = url.port.map { "\(host):\($0)" } ?? host
+    let sorted = headers.sorted { $0.key < $1.key }
+    let signed = sorted.map(\.key).joined(separator: ";")
     let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? "/"
     let canonical = [
       req.httpMethod ?? "GET",
       path.isEmpty ? "/" : path,
       canonicalQuery(url),
-      names.map { "\($0):\(headers[$0]!)\n" }.joined(),
+      sorted.map { "\($0.key):\($0.value)\n" }.joined(),
       signed,
       payloadHash,
     ].joined(separator: "\n")
@@ -152,7 +152,7 @@ public final class S3Client: ObjectStore, Sendable {
 
   /// Virtual-hosted URLs, or path-style for dotted bucket names (whose
   /// virtual host doesn't match AWS's TLS certificate).
-  func url(_ key: String, query: [(String, String)] = []) -> URL {
+  func url(_ key: String, query: [(String, String)] = []) throws -> URL {
     var c = URLComponents()
     c.scheme = endpoint?.scheme ?? "https"
     let path = SigV4.encode(key, keepSlash: true)
@@ -170,15 +170,16 @@ public final class S3Client: ObjectStore, Sendable {
     if !query.isEmpty {
       c.percentEncodedQuery = query.map { "\(SigV4.encode($0.0))=\(SigV4.encode($0.1))" }.sorted().joined(separator: "&")
     }
-    return c.url!
+    guard let url = c.url else { throw MerlinError("can't make an S3 address for bucket \(bucket) in \(region)") }
+    return url
   }
 
   private func request(_ method: String, _ key: String, query: [(String, String)] = [], headers: [String: String] = [:],
-                       payloadHash: String = SigV4.emptyHash) -> URLRequest {
-    var req = URLRequest(url: url(key, query: query))
+                       payloadHash: String = SigV4.emptyHash) throws -> URLRequest {
+    var req = URLRequest(url: try url(key, query: query))
     req.httpMethod = method
     for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
-    SigV4.sign(&req, credentials: credentials, region: region, payloadHash: payloadHash)
+    try SigV4.sign(&req, credentials: credentials, region: region, payloadHash: payloadHash)
     return req
   }
 
@@ -188,7 +189,7 @@ public final class S3Client: ObjectStore, Sendable {
     repeat {
       var q = [("list-type", "2"), ("prefix", prefix)]
       if let token { q.append(("continuation-token", token)) }
-      let data = try retrying(cancel) { try self.send(self.request("GET", "", query: q), cancel: cancel) }
+      let data = try retrying(cancel) { try self.send(try self.request("GET", "", query: q), cancel: cancel) }
       let page = try ListParser.parse(data)
       all += page.objects
       token = page.truncated ? page.next : nil
@@ -200,11 +201,11 @@ public final class S3Client: ObjectStore, Sendable {
     let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int64) ?? 0
     guard size < Self.maxUploadSize else { throw MerlinError("\(file.lastPathComponent) is over 5 GB, too big for a single upload") }
     try retrying(cancel) {
-      let req = self.request("PUT", key, headers: ["Content-MD5": md5.base64EncodedString(), "Content-Type": contentType],
+      let req = try self.request("PUT", key, headers: ["Content-MD5": md5.base64EncodedString(), "Content-Type": contentType],
                              payloadHash: "UNSIGNED-PAYLOAD")
       let box = ResultBox<(Data, URLResponse)>()
       let task = self.session.uploadTask(with: req, fromFile: file) { data, res, err in
-        box.set(err.map { .failure($0) } ?? .success((data ?? Data(), res!)))
+        box.set(received(data, res, err))
       }
       let (data, res) = try self.wait(box, task, cancel) { progress?(task.countOfBytesSent) }
       try Self.check(res, data)
@@ -214,16 +215,8 @@ public final class S3Client: ObjectStore, Sendable {
   public func get(_ key: String, to dest: URL, cancel: CancelToken?, progress: ((Int64) -> Void)?) throws {
     try retrying(cancel) {
       let box = ResultBox<(URL, URLResponse)>()
-      let task = self.session.downloadTask(with: self.request("GET", key)) { url, res, err in
-        if let err { return box.set(.failure(err)) }
-        // The temporary file is deleted when this handler returns: keep it.
-        let keep = FileManager.default.temporaryDirectory.appendingPathComponent("merlin-s3-\(UUID().uuidString)")
-        do {
-          try FileManager.default.moveItem(at: url!, to: keep)
-          box.set(.success((keep, res!)))
-        } catch {
-          box.set(.failure(error))
-        }
+      let task = self.session.downloadTask(with: try self.request("GET", key)) { url, res, err in
+        box.set(downloaded(url, res, err))
       }
       let (file, res) = try self.wait(box, task, cancel) { progress?(task.countOfBytesReceived) }
       if (res as? HTTPURLResponse)?.statusCode != HTTPStatus.ok {
@@ -237,7 +230,7 @@ public final class S3Client: ObjectStore, Sendable {
   }
 
   public func delete(_ key: String, cancel: CancelToken?) throws {
-    _ = try retrying(cancel) { try self.send(self.request("DELETE", key), cancel: cancel) }
+    _ = try retrying(cancel) { try self.send(try self.request("DELETE", key), cancel: cancel) }
   }
 
   // MARK: Plumbing
@@ -245,7 +238,7 @@ public final class S3Client: ObjectStore, Sendable {
   private func send(_ req: URLRequest, cancel: CancelToken?) throws -> Data {
     let box = ResultBox<(Data, URLResponse)>()
     let task = session.dataTask(with: req) { data, res, err in
-      box.set(err.map { .failure($0) } ?? .success((data ?? Data(), res!)))
+      box.set(received(data, res, err))
     }
     let (data, res) = try wait(box, task, cancel)
     try Self.check(res, data)

@@ -111,7 +111,7 @@ final class SQLite: Sendable {
     case let v as Bool: rc = sqlite3_bind_int64(stmt, i, v ? 1 : 0)
     case let v as Double: rc = sqlite3_bind_double(stmt, i, v)
     case let v as String: rc = sqlite3_bind_text(stmt, i, v, -1, Self.transient)
-    default: throw MerlinError("database: can't bind \(type(of: value!))")
+    case let v?: throw MerlinError("database: can't bind \(type(of: v))")
     }
     guard rc == SQLITE_OK else { throw MerlinError("database: \(lastError)") }
   }

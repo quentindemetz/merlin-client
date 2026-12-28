@@ -40,10 +40,10 @@ final class MemoryStore: ObjectStore, Sendable {
   let date = Date(timeIntervalSince1970: 1_369_353_600)  // 2013-05-24T00:00:00Z
 
   /// The GET Object example of the S3 SigV4 documentation.
-  @Test func signsLikeTheDocumentation() {
+  @Test func signsLikeTheDocumentation() throws {
     var req = URLRequest(url: URL(string: "https://examplebucket.s3.amazonaws.com/test.txt")!)
     req.setValue("bytes=0-9", forHTTPHeaderField: "Range")
-    SigV4.sign(&req, credentials: credentials, region: "us-east-1", payloadHash: SigV4.emptyHash, date: date)
+    try SigV4.sign(&req, credentials: credentials, region: "us-east-1", payloadHash: SigV4.emptyHash, date: date)
     #expect(req.value(forHTTPHeaderField: "Authorization") == """
       AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, \
       SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, \
@@ -52,20 +52,20 @@ final class MemoryStore: ObjectStore, Sendable {
   }
 
   /// The GET Bucket (list objects) example: the query is signed too.
-  @Test func signsTheQuery() {
+  @Test func signsTheQuery() throws {
     var req = URLRequest(url: URL(string: "https://examplebucket.s3.amazonaws.com/?max-keys=2&prefix=J")!)
-    SigV4.sign(&req, credentials: credentials, region: "us-east-1", payloadHash: SigV4.emptyHash, date: date)
+    try SigV4.sign(&req, credentials: credentials, region: "us-east-1", payloadHash: SigV4.emptyHash, date: date)
     #expect(req.value(forHTTPHeaderField: "Authorization")?.hasSuffix(
       "Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7") == true)
   }
 
-  @Test func buildsURLs() {
+  @Test func buildsURLs() throws {
     let s3 = S3Client(bucket: "my-backup", region: "eu-west-1", credentials: credentials)
-    #expect(s3.url("files/a b.mp3").absoluteString == "https://my-backup.s3.eu-west-1.amazonaws.com/files/a%20b.mp3")
-    #expect(s3.url("", query: [("prefix", "files/"), ("list-type", "2")]).absoluteString
+    #expect(try s3.url("files/a b.mp3").absoluteString == "https://my-backup.s3.eu-west-1.amazonaws.com/files/a%20b.mp3")
+    #expect(try s3.url("", query: [("prefix", "files/"), ("list-type", "2")]).absoluteString
       == "https://my-backup.s3.eu-west-1.amazonaws.com/?list-type=2&prefix=files%2F")
     let dotted = S3Client(bucket: "my.backup", region: "eu-west-1", credentials: credentials)
-    #expect(dotted.url("x.jpg").absoluteString == "https://s3.eu-west-1.amazonaws.com/my.backup/x.jpg")
+    #expect(try dotted.url("x.jpg").absoluteString == "https://s3.eu-west-1.amazonaws.com/my.backup/x.jpg")
   }
 
   @Test func parsesListings() throws {

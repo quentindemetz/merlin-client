@@ -362,10 +362,13 @@ public final class Backend: SyncBackend, Sendable {
   }
 
   /// Non-HTTP answers (file:// URLs, used to try the app with canned data) count as 200.
-  static func http(_ response: URLResponse) -> HTTPURLResponse {
-    (response as? HTTPURLResponse)
-      ?? HTTPURLResponse(url: response.url ?? apiBase, statusCode: HTTPStatus.ok, httpVersion: nil,
-                         headerFields: ["Content-Type": response.mimeType ?? "application/octet-stream"])!
+  static func http(_ response: URLResponse) throws -> HTTPURLResponse {
+    if let http = response as? HTTPURLResponse { return http }
+    guard let made = HTTPURLResponse(url: response.url ?? apiBase, statusCode: HTTPStatus.ok, httpVersion: nil,
+                         headerFields: ["Content-Type": response.mimeType ?? "application/octet-stream"]) else {
+      throw URLError(.badServerResponse)
+    }
+    return made
   }
 
   private func perform(_ req: URLRequest, cancel: CancelToken?) throws -> (HTTPURLResponse, Data) {
@@ -373,11 +376,11 @@ public final class Backend: SyncBackend, Sendable {
     let started = monotonic()
     let box = ResultBox<(Data, URLResponse)>()
     let task = session.dataTask(with: req) { data, res, err in
-      box.set(err.map { .failure($0) } ?? .success((data ?? Data(), res!)))
+      box.set(received(data, res, err))
     }
     do {
       let (data, response) = try box.wait(task: task, cancel: cancel)
-      let res = Self.http(response)
+      let res = try Self.http(response)
       entry["duration_ms"] = millisecondsSince(started)
       var r: JSONObject = ["status": res.statusCode, "headers": responseHeaders(res)]
       if let b = HttpLog.cap(Redact.body(data, contentType: res.value(forHTTPHeaderField: "Content-Type"))) { r["body"] = b }
@@ -397,21 +400,13 @@ public final class Backend: SyncBackend, Sendable {
     let started = monotonic()
     let box = ResultBox<(URL, URLResponse)>()
     let task = session.downloadTask(with: req) { url, res, err in
-      if let err { return box.set(.failure(err)) }
-      // The temporary file is deleted when this handler returns: keep it.
-      let keep = FileManager.default.temporaryDirectory.appendingPathComponent("merlin-dl-\(UUID().uuidString)")
-      do {
-        try FileManager.default.moveItem(at: url!, to: keep)
-        box.set(.success((keep, res!)))
-      } catch {
-        box.set(.failure(error))
-      }
+      box.set(downloaded(url, res, err))
     }
     do {
       let (file, response) = try box.wait(task: task, cancel: cancel) {
         progress?(task.countOfBytesReceived, task.countOfBytesExpectedToReceive)
       }
-      let res = Self.http(response)
+      let res = try Self.http(response)
       let type = res.value(forHTTPHeaderField: "Content-Type")
       entry["duration_ms"] = millisecondsSince(started)
       var r: JSONObject = ["status": res.statusCode, "headers": responseHeaders(res)]
@@ -435,6 +430,23 @@ public final class Backend: SyncBackend, Sendable {
 private let tickInterval = 0.2
 private let cancelGrace = 5.0
 
+/// What a data or upload task's completion handler got, as a result.
+func received(_ data: Data?, _ response: URLResponse?, _ error: Error?) -> Result<(Data, URLResponse), Error> {
+  guard let response, error == nil else { return .failure(error ?? URLError(.badServerResponse)) }
+  return .success((data ?? Data(), response))
+}
+
+/// The same for a download task. Its temporary file is deleted when the
+/// handler returns, so it's moved to one the caller deletes.
+func downloaded(_ file: URL?, _ response: URLResponse?, _ error: Error?) -> Result<(URL, URLResponse), Error> {
+  guard let file, let response, error == nil else { return .failure(error ?? URLError(.badServerResponse)) }
+  let keep = FileManager.default.temporaryDirectory.appendingPathComponent("merlin-dl-\(UUID().uuidString)")
+  return Result {
+    try FileManager.default.moveItem(at: file, to: keep)
+    return (keep, response)
+  }
+}
+
 /// Waits for a URLSession completion handler, cancelling the task when the
 /// token is cancelled.
 final class ResultBox<T: Sendable>: Sendable {
@@ -456,6 +468,7 @@ final class ResultBox<T: Sendable>: Sendable {
         throw CancellationError()
       }
     }
-    return try result.withLock { $0! }.get()
+    guard let result = result.withLock({ $0 }) else { throw URLError(.unknown) }
+    return try result.get()
   }
 }

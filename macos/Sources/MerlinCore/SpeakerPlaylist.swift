@@ -213,9 +213,10 @@ public struct SpeakerPlaylist: SpeakerPlanContent, Sendable {
         for (n, cover) in zip(Self.trackNumbers(available), covers) { try CoverImage.addNumber(n, to: cover) }
       }
       for t in available {
+        guard let source = sendable.files[t.id] else { continue }
         let cover = coverDir.appendingPathComponent("\(t.id).jpg")
         files.append(file("image", cover, t.title, artist: t.artist ?? folder.title))
-        var audio = file("audio", sendable.files[t.id]!, t.title, artist: t.artist ?? folder.title)
+        var audio = file("audio", source, t.title, artist: t.artist ?? folder.title)
         audio["filename"] = "\(t.id).mp3"
         files.append(audio)
         let node = OrderedJSON.object([

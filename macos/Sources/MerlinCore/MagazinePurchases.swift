@@ -51,6 +51,6 @@ public enum MagazinePurchases {
       if copies[title] == nil { titles.append(title) }
       copies[title, default: []].append(id)
     }
-    return titles.map { ($0, copies[$0]!) }
+    return titles.map { ($0, copies[$0] ?? []) }
   }
 }

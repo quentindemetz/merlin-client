@@ -112,7 +112,7 @@ final class LibraryTasks {
   func add(_ jobs: [Job]) {
     guard !jobs.isEmpty else { return }
     let queued = catalogIDs
-    let new = jobs.filter { $0.catalogID == nil || !queued.contains($0.catalogID!) }
+    let new = jobs.filter { job in job.catalogID.map { !queued.contains($0) } ?? true }
     pending += new
     if !running { run() }
     learnSizes(new)

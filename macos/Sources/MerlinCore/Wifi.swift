@@ -74,14 +74,15 @@ public final class Wifi: SyncWifi {
       if Date() > deadline {
         throw MerlinError("the speaker's Wi-Fi \(ssid) didn't show up within \(Int(timing.giveUp) / Units.secondsPerMinute) minutes")
       }
-      let nets = scan()
-      if nets == nil || nets!.contains(ssid) { // can't scan (no permission): just try
-        if nets != nil { updateStatus("Found \(ssid), joining…") }
-        try tryJoin()
-      } else {
-        updateStatus("Looking for \(ssid)…")
-        try cancel.sleep(timing.poll)
+      if let nets = scan() {
+        guard nets.contains(ssid) else {
+          updateStatus("Looking for \(ssid)…")
+          try cancel.sleep(timing.poll)
+          continue
+        }
+        updateStatus("Found \(ssid), joining…")
       }
+      try tryJoin() // even when it can't scan (no permission)
     }
     updateStatus("Connected to \(ssid)")
     out("Joined the speaker's Wi-Fi \(ssid).")

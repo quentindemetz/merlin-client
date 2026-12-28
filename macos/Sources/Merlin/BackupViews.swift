@@ -134,8 +134,9 @@ struct BackupBar: View {
 
   static func title(_ kind: BackupModel.Kind, _ p: LibraryBackup.Progress?, bucket: String) -> String {
     let verb = kind == .backup ? "Backing up to \(bucket)" : "Restoring from \(bucket)"
-    switch p?.phase {
-    case .checking where kind == .backup && (p?.filesTotal ?? 0) > 0: return "\(verb): checking \(p!.filesDone) of \(p!.filesTotal) file(s)…"
+    guard let p else { return "\(verb)…" }
+    switch p.phase {
+    case .checking where kind == .backup && p.filesTotal > 0: return "\(verb): checking \(p.filesDone) of \(p.filesTotal) file(s)…"
     case .finishing: return "\(verb): finishing…"
     default: return "\(verb)…"
     }

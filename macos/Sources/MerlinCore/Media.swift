@@ -73,13 +73,15 @@ public struct Media: MediaTools {
   public static var ffprobe: String? { Shell.find("ffprobe") }
   public static var isAvailable: Bool { ffmpeg != nil && ffprobe != nil }
 
-  public static func requireFFmpeg() throws {
-    guard isAvailable else { throw MerlinError("ffmpeg is needed to import audio (brew install ffmpeg)") }
+  /// Where the tools are.
+  @discardableResult
+  public static func requireFFmpeg() throws -> (ffmpeg: String, ffprobe: String) {
+    guard let ffmpeg, let ffprobe else { throw MerlinError("ffmpeg is needed to import audio (brew install ffmpeg)") }
+    return (ffmpeg, ffprobe)
   }
 
   public func probe(_ path: URL) throws -> MediaInfo {
-    try Self.requireFFmpeg()
-    let out = try Shell.run(Self.ffprobe!, ["-v", "error", "-print_format", "json", "-show_streams", "-show_format", path.path])
+    let out = try Shell.run(try Self.requireFFmpeg().ffprobe, ["-v", "error", "-print_format", "json", "-show_streams", "-show_format", path.path])
     guard out.status == 0, let data = try? JSON.parse(out.text) as? JSONObject else {
       throw MerlinError("can't read \(path.lastPathComponent): \(out.text.split(separator: "\n").last ?? "")")
     }
@@ -149,8 +151,7 @@ public struct Media: MediaTools {
   }
 
   private func ffmpeg(_ args: [String]) throws {
-    try Self.requireFFmpeg()
-    let out = try Shell.run(Self.ffmpeg!, ["-nostdin", "-hide_banner", "-loglevel", "error", "-y"] + args)
+    let out = try Shell.run(try Self.requireFFmpeg().ffmpeg, ["-nostdin", "-hide_banner", "-loglevel", "error", "-y"] + args)
     guard out.status == 0 else {
       throw MerlinError("ffmpeg failed: \(out.text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\n").last ?? "unknown error")")
     }
@@ -185,14 +186,14 @@ public struct Media: MediaTools {
       let f = CTFontCreateWithName(name as CFString, size, nil)
       if CTFontCopyPostScriptName(f) as String == name { return f }
     }
-    return CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil)!
+    return CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil) ?? CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil)
   }
 
   static func attributed(_ text: String, _ size: CGFloat) -> NSAttributedString {
     var align = CTTextAlignment.center
-    let style = withUnsafeBytes(of: &align) { ptr in
+    let style = withUnsafePointer(to: &align) { ptr in
       CTParagraphStyleCreate([CTParagraphStyleSetting(spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size,
-                                                      value: ptr.baseAddress!)], 1)
+                                                      value: ptr)], 1)
     }
     return NSAttributedString(string: text, attributes: [
       kCTFontAttributeName as NSAttributedString.Key: font(size),

@@ -103,7 +103,7 @@ public struct IPodSnapshot: Codable, Equatable, Identifiable, Sendable {
     return Dictionary(grouping: tracks) { Key(album: $0.album ?? "", artist: $0.album == nil ? "" : $0.albumArtist ?? "") }
       .map { key, tracks in
         let artists = Set(tracks.map(\.artist))
-        let artist = !key.artist.isEmpty ? key.artist : artists.count == 1 ? artists.first! : nil
+        let artist = !key.artist.isEmpty ? key.artist : artists.count == 1 ? tracks.first?.artist : nil
         return Album(name: key.album, artist: artist, tracks: tracks.sorted {
           ($0.discNumber, $0.trackNumber, $0.id) < ($1.discNumber, $1.trackNumber, $1.id)
         })

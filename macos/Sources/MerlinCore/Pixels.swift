@@ -9,8 +9,9 @@ enum RGBA {
 
   /// An opaque sRGB canvas (rows as long as Core Graphics likes unless packed).
   static func context(width: Int, height: Int, packed: Bool = false) -> CGContext? {
-    CGContext(data: nil, width: width, height: height, bitsPerComponent: bitsPerComponent,
-              bytesPerRow: packed ? width * bytesPerPixel : 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+    guard let sRGB = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+    return CGContext(data: nil, width: width, height: height, bitsPerComponent: bitsPerComponent,
+              bytesPerRow: packed ? width * bytesPerPixel : 0, space: sRGB,
               bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
   }
 }

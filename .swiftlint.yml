@@ -20,6 +20,8 @@ opt_in_rules:
   - empty_string
   - fallthrough
   - first_where
+  # A surprise is an error to report, not a crash.
+  - force_unwrapping
   - flatmap_over_map_reduce
   - identical_operands
   - joined_default_parameter

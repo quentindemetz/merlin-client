@@ -88,13 +88,13 @@ public final class CatalogImporter {
     guard MediaLibrary.size(audio) > 0 else { throw MerlinError("\(title): the download is empty") }
     let hasCover = fetchImage(CatalogFormat.imageURL(c), to: cover)
 
-    let ext = URL(string: Backend.lenientURL(audioURL))?.pathExtension.lowercased()
+    let ext = URL(string: Backend.lenientURL(audioURL))?.pathExtension.lowercased() ?? ""
     let episode = c.int("episode")
     // Another import may have added it meanwhile.
     if library.merlinContentIDs().contains(id) { return .alreadyThere }
     let track = try library.insertTrack(folderID: folderID, title: title, artist: c.text("author"),
                                         episode: episode > 0 ? episode : nil, duration: c["duration"] == nil ? nil : c.int("duration"),
-                                        audio: audio, ext: ext?.isEmpty == false && ext!.count <= Self.maxExtensionLength ? ext! : "mp3",
+                                        audio: audio, ext: (1...Self.maxExtensionLength).contains(ext.count) ? ext : "mp3",
                                         cover: hasCover ? cover : nil, source: .merlin, sourceID: id, sourceName: nil,
                                         position: episode > 0 ? episode - 1 : nil)
     return .added(track.id)

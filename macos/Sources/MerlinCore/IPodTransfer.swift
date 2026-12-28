@@ -61,7 +61,7 @@ public struct IPodContent {
     for (folder, tracks) in synced {
       let folderCover = folder.cover.map(library.url).flatMap(nonEmpty)
       let artists = Set(tracks.map { $0.artist ?? folder.section })
-      let albumArtist = artists.count == 1 ? artists.first! : variousArtists
+      let albumArtist = artists.count == 1 ? artists.first ?? variousArtists : variousArtists
       var uuids: [String] = []
       for (i, t) in tracks.enumerated() {
         guard let src = sendable.files[t.id].flatMap(nonEmpty) else {
@@ -596,8 +596,8 @@ public final class IPodTransfer {
   private func newPath(_ folders: [String]) throws -> String {
     let letters = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
     for _ in 0..<Self.maxNameAttempts {
-      let dir = folders.randomElement()!
-      let name = "MRL" + String((0..<Self.randomLetters).map { _ in letters.randomElement()! }) + ".mp3"
+      guard let dir = folders.randomElement() else { break }
+      let name = "MRL" + String((0..<Self.randomLetters).compactMap { _ in letters.randomElement() }) + ".mp3"
       let path = ":iPod_Control:Music:\(dir):\(name)"
       if !fm.fileExists(atPath: fileURL(path).path) { return path }
     }

@@ -380,9 +380,9 @@ public final class Sync {
     var attempt = 0
     while true {
       do {
-        if linkDown { try reconnectSpeaker() }
+        let connected = if let speaker, !linkDown { speaker } else { try reconnectSpeaker() }
         if progress.current.notice != nil { update { $0.notice = nil } }
-        return try body(speaker!)
+        return try body(connected)
       } catch let e as SpeakerError where e.isLink {
         attempt += 1
         if attempt > Self.linkRetries { throw e }
@@ -415,14 +415,15 @@ public final class Sync {
   /// One reconnect attempt, bounded by linkWindow: connect, then make sure the
   /// speaker actually answers (a just-rebooted speaker can accept TCP before
   /// it handles commands). In auto Wi-Fi mode, first rejoin its access point.
-  private func reconnectSpeaker() throws {
+  private func reconnectSpeaker() throws -> Speaker {
     do {
       if connectedOnce {
         speaker?.close()
         wifi.rejoinSpeaker()
       }
-      speaker = try connectWithRetry(timeout: timing.linkWindow)
-      try speaker!.ping(timeout: min(speakerOptions.ackTimeout, Self.pingTimeout))
+      let fresh = try connectWithRetry(timeout: timing.linkWindow)
+      speaker = fresh
+      try fresh.ping(timeout: min(speakerOptions.ackTimeout, Self.pingTimeout))
       if connectedOnce {
         reconnects += 1
         log("Reconnected to the speaker")
@@ -430,6 +431,7 @@ public final class Sync {
       }
       connectedOnce = true
       linkDown = false
+      return fresh
     } catch let e as SpeakerError where e.isLink {
       speaker?.close()
       if connectedOnce { trace("reconnect attempt failed: \(e.message) — \(networkSnapshot())") }
