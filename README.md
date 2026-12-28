@@ -138,7 +138,8 @@ It also folds the iPod's play counts and On-The-Go playlists in.
 * **Browsing without the iPod:** each time an iPod is connected, copied to or
   ejected from the app, Merlin saves a list of its tracks and playlists in
   `~/.config/merlin/ipods`. *Send To › iPod* shows that list, with its date, when
-  no iPod is connected (*On This iPod* when one is).
+  no iPod is connected (*On This iPod* when one is). *Next Copy* chooses the
+  folders the iPod should have; they're applied at its next copy.
 * Not supported: shuffle, nano 5+, touch.
 * Turn off automatic syncing for the iPod in Finder, or Finder may remove what
   Merlin copied.

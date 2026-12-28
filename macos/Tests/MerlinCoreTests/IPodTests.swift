@@ -409,6 +409,30 @@ func track(_ title: String, album: String = "Album", artist: String = "Artist", 
     #expect(saved.albums[2].tracks.map(\.title) == ["Monsieur Loup", "Le Chat"])
   }
 
+  @Test func choicesMadeWithoutTheIPodApplyAtTheNextCopy() throws {
+    let ipod = try device()
+    let lib = try library()
+    try lib.removeTracks(["t1", "t3"])
+    let target = IPodContent.target(ipod)
+    let folders = lib.folders()
+    let musique = try #require(folders.first { $0.section == "Musique" }), belles = try #require(folders.first { $0.title == "Les Belles Histoires" })
+    try lib.setIncluded(false, folders: [musique.id], target: target)
+    try IPodTransfer(device: ipod, out: Captured()).run(try IPodContent.build(library: lib, target: target))
+    let snapshot = try IPodSnapshot.read(ipod)
+    #expect(snapshot.changes(library: lib).isEmpty)
+
+    // Unplugged: one folder in, another out.
+    try lib.setIncluded(true, folders: [musique.id], target: IPodContent.target(syncID: snapshot.id))
+    try lib.setIncluded(false, folders: [belles.id], target: IPodContent.target(syncID: snapshot.id))
+    let changes = snapshot.changes(library: lib)
+    #expect(changes.added == ["t5"] && changes.removed == ["t2"])
+
+    try IPodTransfer(device: ipod, out: Captured()).run(try IPodContent.build(library: lib, target: target))
+    let after = try IPodSnapshot.read(ipod)
+    #expect(Set(after.tracks.compactMap(\.libraryID)) == ["t4", "t5"])
+    #expect(after.changes(library: lib).isEmpty)
+  }
+
   @Test func aStrayITunesSDDoesNotMakeAVideoAShuffle() throws {
     let ipod = try device()
     try Data(count: 104).write(to: ipod.itunesDir.appendingPathComponent("iTunesSD"))

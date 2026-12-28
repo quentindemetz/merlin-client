@@ -36,7 +36,8 @@ public struct IPodContent {
 
   public init() {}
 
-  public static func target(_ device: IPodDevice) -> String { "ipod:\(device.syncID)" }
+  public static func target(_ device: IPodDevice) -> String { target(syncID: device.syncID) }
+  public static func target(syncID: String) -> String { "ipod:\(syncID)" }
 
   /// converted: where MP3 copies of non-MP3 files are cached (nil: such
   /// files are left out).

@@ -74,6 +74,28 @@ public struct IPodSnapshot: Codable, Equatable, Identifiable, Sendable {
     return snapshot
   }
 
+  /// What the next copy would change, going by the folders checked for this
+  /// iPod in the library.
+  public struct Changes: Equatable, Sendable {
+    public var added: [String] = [] // library track ids
+    public var removed: [String] = []
+    /// Size of all the checked tracks, and the space Merlin can use on the
+    /// iPod (what's free, and what its own tracks take).
+    public var size: Int64 = 0
+    public var room: Int64 = 0
+    public var isEmpty: Bool { added.isEmpty && removed.isEmpty }
+  }
+
+  public func changes(library: MediaLibrary) -> Changes {
+    let wanted = library.syncedFolders(IPodContent.target(syncID: id)).flatMap(\.1)
+    let here = tracks.filter { $0.libraryID != nil }
+    let hereIDs = Set(here.compactMap(\.libraryID)), wantedIDs = Set(wanted.map(\.id))
+    return Changes(added: wanted.map(\.id).filter { !hereIDs.contains($0) },
+                   removed: here.compactMap(\.libraryID).filter { !wantedIDs.contains($0) },
+                   size: wanted.reduce(0) { $0 + Int64($1.size) },
+                   room: freeSpace + here.reduce(0) { $0 + Int64($1.size) })
+  }
+
   /// Albums by name, their tracks in disc and track order. Tracks without
   /// an album come last, under an empty name.
   public var albums: [Album] {

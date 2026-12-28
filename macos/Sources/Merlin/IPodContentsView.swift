@@ -8,6 +8,7 @@ struct IPodContentsView: View {
   @ViewState private var selectedIPod: String?
   @ViewState private var selectedGroup: String?
   @ViewState private var searchText = ""
+  @ViewState private var planning = false
 
   /// One line of the left list.
   struct Group: Identifiable {
@@ -33,6 +34,16 @@ struct IPodContentsView: View {
   var body: some View {
     if let snapshot {
       content(snapshot)
+        .toolbar {
+          // With an iPod connected, IPodView's own picker leads to the copy.
+          if app.ipods.isEmpty {
+            Picker("View", selection: $planning) {
+              Text("On This iPod").tag(false)
+              Text("Next Copy").tag(true)
+            }
+            .pickerStyle(.segmented)
+          }
+        }
     } else {
       ContentUnavailableView("Nothing read yet", systemImage: "ipod",
                              description: Text("The iPod's contents show here once Merlin has read its music database."))
@@ -57,7 +68,9 @@ struct IPodContentsView: View {
     return VStack(spacing: 0) {
       header(snapshot)
       Divider()
-      if snapshot.tracks.isEmpty {
+      if planning && app.ipods.isEmpty {
+        plan(snapshot)
+      } else if snapshot.tracks.isEmpty {
         ContentUnavailableView("No music on this iPod", systemImage: "ipod")
           .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
@@ -76,6 +89,34 @@ struct IPodContentsView: View {
         }
       }
     }
+  }
+
+  /// Choosing what the iPod gets next time, while it's away.
+  private func plan(_ snapshot: IPodSnapshot) -> some View {
+    let _ = app.libraryVersion
+    let changes = app.library.map(snapshot.changes)
+    return ScrollView {
+      VStack(alignment: .leading, spacing: 20) {
+        Text("Check the library folders this iPod should have. Your choice is saved now and applied the next time you connect the iPod and click Copy to iPod. Your own music on it stays.")
+          .fixedSize(horizontal: false, vertical: true)
+        if let changes {
+          VStack(alignment: .leading, spacing: 4) {
+            Label(changes.isEmpty ? "No tracks to add or remove"
+                    : "Next copy: \(changes.added.count) track(s) to add, \(changes.removed.count) to remove",
+                  systemImage: changes.isEmpty ? "checkmark.circle" : "arrow.triangle.2.circlepath")
+              .bold()
+            if changes.size > changes.room {
+              Text("This may not fit: about \(bytes(changes.size)) checked, and room for \(bytes(changes.room)).").foregroundStyle(.red)
+            }
+          }
+        }
+        SyncSelection(target: IPodContent.target(syncID: snapshot.id))
+      }
+      .padding(28)
+      .frame(maxWidth: 640, alignment: .leading)
+      .frame(maxWidth: .infinity)
+    }
+    .frame(maxHeight: .infinity)
   }
 
   private func group(_ id: String, _ name: String, _ detail: String?, _ symbol: String, _ tracks: [IPodSnapshot.Track]) -> Group? {
