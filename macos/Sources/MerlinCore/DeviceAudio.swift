@@ -60,13 +60,16 @@ public struct DeviceAudio {
     say("Converting \(todo.count) file(s) to MP3 for \(target)…")
     onConverted?(0, todo.count, "")
     let lock = NSLock() // guards done, outcomes and say
+    // Safe: say is only called under the lock, and conversions only share
+    // the library's files.
+    nonisolated(unsafe) let say = say, converter = self
     nonisolated(unsafe) var done = 0
     nonisolated(unsafe) var outcomes: [String: Swift.Result<URL, Error>] = [:]
     DispatchQueue.concurrentPerform(iterations: todo.count) { [todo] i in
       let t = todo[i]
       let outcome: Swift.Result<URL, Error> = Swift.Result {
         try cancel.check()
-        return try convert(t, device)
+        return try converter.convert(t, device)
       }
       lock.withLock {
         outcomes[t.id] = outcome
