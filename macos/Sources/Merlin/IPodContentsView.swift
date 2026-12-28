@@ -58,13 +58,13 @@ struct IPodContentsView: View {
     let ids = Set(shown.map(\.id))
     let all = Group(id: "all", name: "All Tracks", detail: nil, symbol: "music.note.list", tracks: shown)
     let albums = snapshot.albums.compactMap { a in
-      group("album:\(a.tracks[0].id)", a.name.isEmpty ? "No Album" : a.name, a.artist, "square.stack", a.tracks.filter { ids.contains($0.id) })
+      makeGroup("album:\(a.tracks[0].id)", a.name.isEmpty ? "No Album" : a.name, a.artist, "square.stack", a.tracks.filter { ids.contains($0.id) })
     }
     let playlists = snapshot.playlists.enumerated().compactMap { i, p in
-      group("playlist:\(i)", p.name, nil, "music.note.list",
+      makeGroup("playlist:\(i)", p.name, nil, "music.note.list",
             p.tracks.filter { ids.contains($0) && snapshot.tracks.indices.contains($0) }.map { snapshot.tracks[$0] })
     }
-    let group = (albums + playlists).first { $0.id == selectedGroup } ?? all
+    let current = (albums + playlists).first { $0.id == selectedGroup } ?? all
     return VStack(spacing: 0) {
       header(snapshot)
       Divider()
@@ -78,14 +78,14 @@ struct IPodContentsView: View {
           VStack(spacing: 0) {
             SearchField(prompt: "Search this iPod", text: $searchText).padding(10)
             Divider()
-            List(selection: Binding(get: { group.id }, set: { selectedGroup = $0 })) {
+            List(selection: Binding(get: { current.id }, set: { selectedGroup = $0 })) {
               row(all)
               if !albums.isEmpty { Section("Albums") { ForEach(albums) { row($0) } } }
               if !playlists.isEmpty { Section("Playlists") { ForEach(playlists) { row($0) } } }
             }
           }
           .frame(minWidth: 200, idealWidth: 240, maxWidth: 340)
-          tracks(group, query: query).frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+          tracks(current, query: query).frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
         }
       }
     }
@@ -119,7 +119,7 @@ struct IPodContentsView: View {
     .frame(maxHeight: .infinity)
   }
 
-  private func group(_ id: String, _ name: String, _ detail: String?, _ symbol: String, _ tracks: [IPodSnapshot.Track]) -> Group? {
+  private func makeGroup(_ id: String, _ name: String, _ detail: String?, _ symbol: String, _ tracks: [IPodSnapshot.Track]) -> Group? {
     // An empty playlist still shows, except in a search.
     if tracks.isEmpty && !searchText.isEmpty { return nil }
     return Group(id: id, name: name, detail: detail, symbol: symbol, tracks: tracks)
