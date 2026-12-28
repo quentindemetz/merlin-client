@@ -483,12 +483,7 @@ public final class Sync: @unchecked Sendable {
 
   private static func remoteName(_ f: JSONObject) -> String { ((f.str("filename") ?? "") as NSString).lastPathComponent }
 
-  /// How a file is called on screen: its title, and its artist if known.
-  private static func label(_ f: JSONObject) -> String {
-    let title = f.str("title") ?? "", artist = f.str("artist") ?? ""
-    if title.isEmpty { return "Untitled" }
-    return artist.isEmpty || artist == title ? title : "\(title) · \(artist)"
-  }
+  private static func label(_ f: JSONObject) -> String { trackLabel(f.str("title"), f.str("artist")) }
 
   /// In the speaker's answer to a playlist that uses files it doesn't have.
   private static let missingFile = "NOT_FOUND"

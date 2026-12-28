@@ -1,31 +1,134 @@
 import MerlinCore
 import SwiftUI
 
-/// A sync as a short list of steps, each with its status, progress and time
-/// left.
-struct SyncStepsView: View {
-  let progress: SyncProgress
+enum TransferState: Equatable { case running, done, failed, aborted }
+
+/// How a step is presented.
+protocol StepText: Hashable, CaseIterable, Sendable {
+  var title: String { get }
+  /// What is going on while its progress can't be measured.
+  var hint: String? { get }
+}
+
+/// A transfer to a device: how it's going, its steps, and its log for those
+/// who want to know more.
+struct TransferView<ID: StepText, Actions: View>: View {
+  let state: TransferState
+  let title: String
+  let subtitle: String?
+  let progress: StepProgress<ID>
+  let lines: [String]
+  /// Opens the log files, for transfers that have some.
+  var openLogs: (() -> Void)?
+  @ViewBuilder let actions: Actions
+
+  @AppStorage("showSyncDetails") private var showDetails = false
+
+  /// Not fixedSize(), which blanks the window when this text wraps.
+  private let subtitleLines = 3
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Layout.Spacing.section) {
-      ForEach(progress.steps) { step in
-        StepRow(step: step, notice: step.status == .running ? progress.notice : nil)
+    VStack(spacing: 0) {
+      header
+      Divider()
+      if showDetails {
+        VSplitView {
+          steps.frame(minHeight: Layout.Height.syncPane)
+          LogView(lines: lines).frame(minHeight: Layout.Height.syncPane)
+        }
+      } else {
+        steps
+      }
+      Divider()
+      footer
+    }
+  }
+
+  private var header: some View {
+    HStack(spacing: Layout.Spacing.medium) {
+      Group {
+        switch state {
+        case .running: Image(systemName: "arrow.triangle.2.circlepath.circle.fill").foregroundStyle(.tint)
+        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        case .failed: Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+        case .aborted: Image(systemName: "stop.circle.fill").foregroundStyle(.orange)
+        }
+      }
+      .font(.title)
+      VStack(alignment: .leading, spacing: Layout.Spacing.line) {
+        Text(title).font(.title3.bold())
+        if let subtitle {
+          Text(subtitle).font(.callout).foregroundStyle(.secondary).lineLimit(subtitleLines)
+        }
+      }
+      Spacer()
+      actions
+    }
+    .padding()
+  }
+
+  private var steps: some View {
+    ScrollViewReader { proxy in
+      ScrollView {
+        VStack(alignment: .leading, spacing: Layout.Spacing.section) {
+          ForEach(progress.steps) { step in
+            StepRow(step: step, notice: step.status == .running ? progress.notice : nil)
+          }
+        }
+        .padding(Layout.Spacing.page)
+        .frame(maxWidth: Layout.Width.page, alignment: .leading)
+        .frame(maxWidth: .infinity)
+      }
+      // The current step stays in sight, also when the log takes half the room.
+      .onAppear {
+        DispatchQueue.main.async { if let shownStep { proxy.scrollTo(shownStep, anchor: .center) } }
+      }
+      .onChange(of: shownStep) { _, step in
+        if let step { withAnimation { proxy.scrollTo(step, anchor: .center) } }
       }
     }
   }
+
+  /// The step to look at: the running one, or the one that ended the transfer.
+  private var shownStep: ID? {
+    (progress.steps.first { $0.status == .failed || $0.status == .stopped } ?? progress.running)?.id
+  }
+
+  private var footer: some View {
+    HStack {
+      Button { showDetails.toggle() } label: {
+        Label(showDetails ? "Hide Details" : "Show Details", systemImage: showDetails ? "chevron.down" : "chevron.right")
+      }
+      .help("The transfer's log, file by file")
+      Spacer()
+      if showDetails {
+        Button("Copy Log") {
+          NSPasteboard.general.clearContents()
+          NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
+        }
+        if let openLogs {
+          Button("Open Log Files", action: openLogs)
+            .help("The full exchanges with the speaker and with Merlin")
+        }
+      }
+    }
+    .buttonStyle(.borderless)
+    .padding(.horizontal)
+    .padding(.vertical, Layout.Spacing.small)
+  }
 }
 
-private struct StepRow: View {
-  let step: SyncProgress.Step
+private struct StepRow<ID: StepText>: View {
+  let step: StepProgress<ID>.Step
   let notice: String?
 
-  private static let iconWidth: CGFloat = 24
+  private let iconWidth: CGFloat = 24
   /// A step that takes longer than last time stays just short of the end.
-  private static let maxExpectedFraction = 0.97
+  private let maxExpectedFraction = 0.97
 
   var body: some View {
     HStack(alignment: .top, spacing: Layout.Spacing.medium) {
-      icon.frame(width: Self.iconWidth)
+      icon.frame(width: iconWidth)
       VStack(alignment: .leading, spacing: Layout.Spacing.snug) {
         HStack(alignment: .firstTextBaseline) {
           Text(step.id.title)
@@ -79,7 +182,7 @@ private struct StepRow: View {
       TimelineView(.periodic(from: started, by: 1)) { context in
         let elapsed = context.date.timeIntervalSince(started)
         VStack(alignment: .leading, spacing: Layout.Spacing.snug) {
-          ProgressView(value: min(max(elapsed / expected, 0), Self.maxExpectedFraction))
+          ProgressView(value: min(max(elapsed / expected, 0), maxExpectedFraction))
           caption(elapsed < expected ? "\(TimeLeft.text(expected - elapsed)) left" : "Taking longer than last time…")
         }
       }
@@ -107,7 +210,7 @@ private struct StepRow: View {
   }
 }
 
-extension SyncStep {
+extension SyncStep: StepText {
   var title: String {
     switch self {
     case .prepare: return "Prepare your library"
@@ -120,7 +223,6 @@ extension SyncStep {
     }
   }
 
-  /// What is going on in a step whose progress can't be measured.
   var hint: String? {
     switch self {
     case .prepare: return "Gathering the checked folders"
@@ -129,6 +231,28 @@ extension SyncStep {
     case .artwork, .audio: return nil
     case .playlist: return "The speaker is rebuilding its library. This can take a few minutes."
     case .finish: return "Going back to your usual Wi-Fi and telling Merlin how it went"
+    }
+  }
+}
+
+extension IPodStep: StepText {
+  var title: String {
+    switch self {
+    case .prepare: return "Prepare your library"
+    case .check: return "Check what the iPod already has"
+    case .audio: return "Copy stories and music"
+    case .artwork: return "Prepare album art"
+    case .database: return "Update the iPod's library"
+    case .cleanup: return "Finish writing to the iPod"
+    }
+  }
+
+  var hint: String? {
+    switch self {
+    case .prepare: return "Gathering the checked folders"
+    case .check, .audio, .artwork: return nil
+    case .database: return "Saving the list of tracks, albums and playlists"
+    case .cleanup: return "Don't unplug the iPod yet"
     }
   }
 }
@@ -149,4 +273,8 @@ enum TimeLeft {
     }
     return "about \(text)"
   }
+}
+
+extension String {
+  var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }

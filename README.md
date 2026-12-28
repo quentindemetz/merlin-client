@@ -121,6 +121,10 @@ the phone app puts Merlin's own content back until the next sync from the Mac.
 *Send To › iPod* (or *Speaker › Copy to iPod*, ⇧⌘I) copies the library's checked
 folders to a click-wheel iPod mounted as a disk. No Merlin account is needed.
 
+The page shows the same kind of steps as for the speaker (prepare, check, stories
+and music, album art, the iPod's library, finish writing), with the log behind
+*Show Details*.
+
 On the iPod, each folder becomes an album and a playlist, and all tracks get the
 genre "Merlin". Tracks without an artist get their folder's section as artist.
 Copying again only copies what changed and removes what's no longer selected.

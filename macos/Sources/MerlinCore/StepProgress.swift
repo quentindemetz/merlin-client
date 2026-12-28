@@ -1,7 +1,7 @@
 import Foundation
 
-/// What a sync goes through, in order.
-public enum SyncStep: Int, CaseIterable, Sendable {
+/// What a sync with the speaker goes through, in order.
+public enum SyncStep: CaseIterable, Sendable {
   /// Ask Merlin for a plan, convert and download what's needed.
   case prepare
   /// Join the speaker's Wi-Fi.
@@ -16,12 +16,32 @@ public enum SyncStep: Int, CaseIterable, Sendable {
   case finish
 }
 
-/// Where a sync stands, step by step.
-public struct SyncProgress: Equatable, Sendable {
+/// What a copy to an iPod goes through, in order.
+public enum IPodStep: CaseIterable, Sendable {
+  /// Convert what the iPod can't play.
+  case prepare
+  /// Look up which files the iPod already has.
+  case check
+  case audio
+  case artwork
+  /// Write the iPod's music database.
+  case database
+  /// Delete files no longer used, and flush the disk.
+  case cleanup
+
+  public static let copying = allCases
+  public static let removing = [database, cleanup]
+}
+
+public typealias SyncProgress = StepProgress<SyncStep>
+public typealias IPodProgress = StepProgress<IPodStep>
+
+/// Where a transfer stands, step by step.
+public struct StepProgress<ID: Hashable & CaseIterable & Sendable>: Equatable, Sendable {
   public enum Status: Equatable, Sendable { case waiting, running, done, failed, stopped }
 
   public struct Step: Equatable, Sendable, Identifiable {
-    public let id: SyncStep
+    public let id: ID
     public internal(set) var status = Status.waiting
     public internal(set) var filesDone = 0
     public internal(set) var filesTotal = 0
@@ -48,34 +68,38 @@ public struct SyncProgress: Equatable, Sendable {
     }
   }
 
-  public private(set) var steps = SyncStep.allCases.map { Step(id: $0) }
+  public private(set) var steps: [Step]
   /// A hitch being dealt with (the speaker stopped answering).
   public internal(set) var notice: String?
 
-  public init() {}
+  public init(_ steps: [ID] = Array(ID.allCases)) { self.steps = steps.map { Step(id: $0) } }
 
   /// A step by name.
-  public internal(set) subscript(_ step: SyncStep) -> Step {
-    get { steps[step.rawValue] }
-    set { steps[step.rawValue] = newValue }
+  public internal(set) subscript(_ step: ID) -> Step {
+    get { steps[index(step)] }
+    set { steps[index(step)] = newValue }
+  }
+
+  private func index(_ step: ID) -> Int {
+    guard let i = steps.firstIndex(where: { $0.id == step }) else { preconditionFailure("\(step) isn't part of this transfer") }
+    return i
   }
 
   public var running: Step? { steps.first { $0.status == .running } }
 
-  /// Time left for the whole transfer, once it's known what has to be sent.
-  public var secondsLeft: Double? {
-    guard self[.check].status == .done, let left = [self[.artwork], self[.audio]].reduce(nil as Double?, { sum, step in
-      step.status == .done ? sum ?? 0 : step.secondsLeft.map { (sum ?? 0) + $0 } ?? sum
-    }) else { return nil }
-    let playlist = self[.playlist]
-    return playlist.status == .waiting ? left + (playlist.expectedSeconds ?? 0) : nil
+  /// Time left for several steps together: nil until something is known.
+  func secondsLeft(_ ids: [ID]) -> Double? {
+    let left = ids.map { self[$0] }.filter { $0.status != .done }
+    guard left.contains(where: { $0.secondsLeft != nil }) else { return nil }
+    return left.reduce(0) { $0 + ($1.secondsLeft ?? 0) }
   }
 
   /// Starts a step: those before it are over. Going back to a step (the
   /// speaker missed files) starts the next ones afresh too.
-  mutating func begin(_ step: SyncStep) {
+  mutating func begin(_ step: ID) {
+    let start = index(step)
     for i in steps.indices {
-      if i < step.rawValue {
+      if i < start {
         if steps[i].status == .running { steps[i].status = .done }
       } else {
         let expected = steps[i].expectedSeconds
@@ -88,7 +112,7 @@ public struct SyncProgress: Equatable, Sendable {
     notice = nil
   }
 
-  mutating func complete(_ step: SyncStep, _ summary: String? = nil, warning: Bool = false) {
+  mutating func complete(_ step: ID, _ summary: String? = nil, warning: Bool = false) {
     self[step].status = .done
     self[step].summary = summary
     self[step].hasWarning = warning
@@ -97,13 +121,30 @@ public struct SyncProgress: Equatable, Sendable {
     notice = nil
   }
 
-  /// The running step ends there.
+  /// The running step ends there, and the next ones won't happen.
   mutating func stop(_ status: Status) {
-    for i in steps.indices where steps[i].status == .running {
-      steps[i].status = status
+    for i in steps.indices where steps[i].status == .running || steps[i].status == .waiting {
+      if steps[i].status == .running { steps[i].status = status }
       steps[i].secondsLeft = nil
+      steps[i].expectedSeconds = nil
     }
     notice = nil
+  }
+}
+
+extension SyncProgress {
+  /// Time left for the whole transfer, once it's known what has to be sent.
+  public var secondsLeft: Double? {
+    guard self[.check].status == .done, self[.playlist].status == .waiting else { return nil }
+    return secondsLeft([.artwork, .audio]).map { $0 + (self[.playlist].expectedSeconds ?? 0) }
+  }
+}
+
+extension IPodProgress {
+  public var secondsLeft: Double? {
+    // Removing has no such steps.
+    guard steps.contains(where: { $0.id == .check && $0.status == .done }) else { return nil }
+    return secondsLeft([.audio, .artwork])
   }
 }
 
@@ -125,7 +166,17 @@ struct PaceEstimator {
     spent += seconds
   }
 
-  var secondsLeft: Double { costLeft * (spent + Self.priorWeight) / (costDone + Self.priorWeight) }
+  var secondsLeft: Double { secondsLeft(doing: 0) }
+
+  /// The same with part of the current job done: that much of its cost.
+  func secondsLeft(doing cost: Double) -> Double { max(costLeft - cost, 0) * (spent + Self.priorWeight) / (costDone + Self.priorWeight) }
+}
+
+/// How a track is called on screen: its title, and its artist if known.
+func trackLabel(_ title: String?, _ artist: String?) -> String {
+  guard let title, !title.isEmpty else { return "Untitled" }
+  guard let artist, !artist.isEmpty, artist != title else { return title }
+  return "\(title) · \(artist)"
 }
 
 /// "1 track", "12 tracks".

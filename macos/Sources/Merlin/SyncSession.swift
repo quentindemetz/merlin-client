@@ -9,7 +9,7 @@ import Observation
 /// afterwards, still in the background ("reporting").
 @MainActor @Observable
 final class SyncSession {
-  enum State: Equatable { case running, done, failed, aborted }
+  typealias State = TransferState
 
   struct Waiting: Equatable {
     let ssid: String
@@ -33,7 +33,7 @@ final class SyncSession {
   @ObservationIgnored private weak var app: AppModel?
   @ObservationIgnored private var sync: Sync!
   @ObservationIgnored private let isolation: Isolation?
-  @ObservationIgnored private let latest = LatestProgress()
+  @ObservationIgnored private let latest = Latest<SyncProgress>()
 
   var isRunning: Bool { state == .running }
   var isFinished: Bool { !isRunning }
@@ -152,12 +152,12 @@ final class SyncSession {
   }
 }
 
-/// The sync thread's latest progress, picked up by the main thread.
-private final class LatestProgress: @unchecked Sendable {
+/// A background thread's latest progress, picked up by the main thread.
+final class Latest<Value: Sendable>: @unchecked Sendable {
   private let lock = NSLock()
-  private var value: SyncProgress?
-  func set(_ p: SyncProgress) { lock.withLock { value = p } }
-  func get() -> SyncProgress? { lock.withLock { value } }
+  private var value: Value?
+  func set(_ v: Value) { lock.withLock { value = v } }
+  func get() -> Value? { lock.withLock { value } }
 }
 
 /// Wi-Fi switching for the app: the core's automatic switching, plus what

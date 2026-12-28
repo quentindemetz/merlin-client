@@ -448,6 +448,59 @@ func track(_ title: String, album: String = "Album", artist: String = "Artist", 
     #expect(try #require(IPodDevice(mountPoint: mount)).problem(existing: nil) != nil, "a real shuffle is still refused")
   }
 
+  /// What a job on the iPod reports, repeats included.
+  func progress(_ ipod: IPodDevice, cancel: CancelToken? = nil, _ job: (IPodTransfer) throws -> Void) -> (all: [IPodProgress], error: Error?) {
+    let seen = Locked<[IPodProgress]>([])
+    let transfer = IPodTransfer(device: ipod, out: Captured(), cancel: cancel) { p in seen.mutate { $0.append(p) } }
+    do { try job(transfer) } catch { return (seen.value, error) }
+    return (seen.value, nil)
+  }
+
+  static func order(_ all: [IPodProgress]) -> [IPodStep] {
+    all.compactMap(\.running?.id).reduce(into: []) { if $0.last != $1 { $0.append($1) } }
+  }
+
+  @Test func progressGoesThroughTheSteps() throws {
+    let ipod = try device(), lib = try library()
+    // As the app does: the folders chosen for this iPod.
+    let (all, error) = progress(ipod) { try $0.run(library: lib, converted: dir.appendingPathComponent("converted")) }
+    #expect(error == nil)
+    #expect(Self.order(all) == IPodStep.copying)
+    let last = try #require(all.last)
+    #expect(last.steps.allSatisfy { $0.status == .done })
+    #expect(last.steps.filter(\.hasWarning).map(\.id) == [.prepare], "t3 has no file")
+    #expect(last[.prepare].summary?.hasPrefix("4 tracks · 1 left out") == true)
+    #expect(last[.check].summary == "4 tracks to copy")
+    let audio = all.map { $0[.audio] }
+    #expect(audio.last?.filesDone == 4)
+    #expect(audio.last?.bytesDone == audio.last?.bytesTotal && audio.last!.bytesTotal > 0)
+    #expect(audio.contains { $0.current?.hasPrefix("Monsieur Loup · ") == true })
+    #expect(all.contains { $0[.audio].status == .running && ($0.secondsLeft ?? 0) > 0 })
+
+    let again = progress(ipod) { try $0.run(library: lib, converted: dir.appendingPathComponent("converted")) }.all
+    #expect(again.last?[.audio].summary == "Nothing new to copy")
+
+    let removal = progress(ipod) { try $0.removeAll() }.all
+    #expect(Self.order(removal) == IPodStep.removing)
+    #expect(removal.last?[.cleanup].summary == "4 Merlin tracks removed")
+    #expect(removal.last?.secondsLeft == nil)
+  }
+
+  @Test func theStepThatStopsIsMarked() throws {
+    let ipod = try device(), cancel = CancelToken()
+    let content = try IPodContent.build(library: library(), target: Self.target)
+    let seen = Locked<[IPodProgress]>([])
+    let transfer = IPodTransfer(device: ipod, out: Captured(), cancel: cancel) { p in
+      seen.mutate { $0.append(p) }
+      if p[.audio].filesDone == 1 { cancel.cancel() }
+    }
+    #expect(throws: CancellationError.self) { try transfer.run(content) }
+    let last = try #require(seen.value.last)
+    #expect(last[.audio].status == .stopped && last[.database].status == .waiting)
+    #expect(last.steps.allSatisfy { $0.secondsLeft == nil }, "no estimates for what won't happen")
+    #expect(transfer.merlinTrackCount() == 0)
+  }
+
   @Test func refusesAShuffle() throws {
     let ipod = try device()
     try Data().write(to: ipod.itunesDir.appendingPathComponent("iTunesSD"))

@@ -98,7 +98,6 @@ enum Layout {
 /// How many names a message lists before it stops.
 enum NamesListed {
   static let failures = 3
-  static let missingTracks = 5
 }
 
 /// How long the views wait.

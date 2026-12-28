@@ -2,10 +2,10 @@ import AppKit
 import MerlinCore
 import SwiftUI
 
-/// Copying to (or clearing) an iPod, in the background, with a log.
+/// Copying to (or clearing) an iPod, in the background.
 @MainActor @Observable
 final class IPodSession {
-  enum State: Equatable { case running, done, failed, aborted }
+  typealias State = TransferState
   enum Job { case copy, remove }
 
   let device: IPodDevice
@@ -14,51 +14,55 @@ final class IPodSession {
   private(set) var lines: [String] = []
   private(set) var errorMessage: String?
   private(set) var outcome: String?
+  private(set) var aborting = false
+  private(set) var progress: IPodProgress
 
   @ObservationIgnored let log = SyncLog()
   @ObservationIgnored private let cancel = CancelToken()
   @ObservationIgnored private var refreshPending = false
+  @ObservationIgnored private let latest = Latest<IPodProgress>()
 
   var isRunning: Bool { state == .running }
 
   init(device: IPodDevice, job: Job) {
     self.device = device
     self.job = job
+    progress = IPodProgress(job == .copy ? IPodStep.copying : IPodStep.removing)
     log.onChange = { @Sendable [weak self] in DispatchQueue.main.async { self?.scheduleRefresh() } }
   }
 
   func start(app: AppModel) {
-    let log = log, cancel = cancel, device = device, job = job
+    let log = log, cancel = cancel, device = device, job = job, latest = latest
     let library = app.library, converted = app.config.cacheDir.appendingPathComponent("converted")
     let thread = Thread { [weak self] in
       var state: State = .done
       var message: String?
       var outcome: String?
       do {
-        let transfer = IPodTransfer(device: device, out: log, cancel: cancel)
+        let transfer = IPodTransfer(device: device, out: log, cancel: cancel) { p in
+          latest.set(p)
+          DispatchQueue.main.async { self?.scheduleRefresh() }
+        }
         switch job {
         case .copy:
           guard let library else { throw MerlinError("the library can't be opened") }
-          let content = try IPodContent.build(library: library, target: IPodContent.target(device), converted: converted,
-                                              cancel: cancel, say: { log.line($0) })
-          log.line("\(content.items.count) track(s) in \(content.folders.count) folder(s) from your library")
-          if !content.missing.isEmpty {
-            log.line("warning: \(content.missing.count) track(s) missing from the library folder, skipped: \(content.missing.prefix(NamesListed.missingTracks).joined(separator: ", "))\(content.missing.count > NamesListed.missingTracks ? "…" : "")")
-          }
           log.line("Copying to \(device.volumeName)…")
-          let s = try transfer.run(content)
-          outcome = "\(s.copied) copied, \(s.kept) already there, \(s.removed) removed · \(s.playlists) playlist(s), \(s.covers) cover(s)"
+          let s = try transfer.run(library: library, converted: converted)
+          log.line("\(s.copied) copied, \(s.kept) already there, \(s.removed) removed · \(s.playlists) playlist(s), \(s.covers) cover(s)")
+          outcome = Self.outcome(s)
         case .remove:
           let n = try transfer.removeAll()
-          outcome = "\(n) Merlin track(s) removed"
+          log.line("\(n) Merlin track(s) removed")
+          outcome = "Your own music is still there."
         }
-        if let outcome { log.line(outcome) }
       } catch is CancellationError {
         state = .aborted
         log.line("Cancelled. The iPod was left as it was.")
       } catch {
         state = .failed
-        message = error.userMessage
+        // Whatever failed, that's why.
+        message = FileManager.default.fileExists(atPath: device.control.path) ? error.userMessage
+          : "The iPod was disconnected. Plug it in and start again."
         log.line("Error: \(error.userMessage)")
       }
       DispatchQueue.main.async {
@@ -74,7 +78,16 @@ final class IPodSession {
     thread.start()
   }
 
-  func abort() { cancel.cancel() }
+  func abort() {
+    aborting = true
+    cancel.cancel()
+  }
+
+  nonisolated private static func outcome(_ s: IPodTransfer.Summary) -> String {
+    let changes = [s.copied > 0 ? "\(counted(s.copied, "track")) added" : nil, s.removed > 0 ? "\(counted(s.removed, "track")) removed" : nil]
+      .compactMap { $0 }
+    return (changes.isEmpty ? "Everything was already there" : changes.joined(separator: ", ")) + ". Eject it before unplugging."
+  }
 
   private func scheduleRefresh() {
     guard !refreshPending else { return }
@@ -85,7 +98,10 @@ final class IPodSession {
     }
   }
 
-  private func refresh() { lines = log.lines }
+  private func refresh() {
+    lines = log.lines
+    if let p = latest.get(), p != progress { progress = p }
+  }
 }
 
 /// What the iPod holds now, read off the main thread.
@@ -250,48 +266,41 @@ struct IPodSessionView: View {
   @Environment(AppModel.self) private var app
 
   var body: some View {
-    VStack(spacing: 0) {
-      HStack(spacing: Layout.Spacing.medium) {
-        Group {
-          switch session.state {
-          case .running: ProgressView().controlSize(.small)
-          case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-          case .failed: Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
-          case .aborted: Image(systemName: "stop.circle.fill").foregroundStyle(.orange)
-          }
+    TransferView(state: session.state, title: title, subtitle: subtitle, progress: session.progress, lines: session.lines, actions: {
+      if session.isRunning {
+        Button("Cancel", role: .cancel) { session.abort() }
+          // Too late once the iPod's library is being written.
+          .disabled(session.aborting || session.progress[.database].status != .waiting)
+      } else {
+        if session.state == .done, app.ipods.contains(session.device) {
+          Button { app.eject(session.device) } label: { Label("Eject", systemImage: "eject") }
         }
-        .font(.title2)
-        VStack(alignment: .leading, spacing: Layout.Spacing.line) {
-          Text(title).font(.headline)
-          if let detail = session.state == .failed ? session.errorMessage : session.outcome {
-            Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-          }
-        }
-        Spacer()
-        if session.isRunning {
-          Button("Cancel", role: .cancel) { session.abort() }
-        } else {
-          if session.state == .done, app.ipods.contains(session.device) {
-            Button { app.eject(session.device) } label: { Label("Eject", systemImage: "eject") }
-          }
-          Button("Done") { app.ipodSession = nil }.keyboardShortcut(.defaultAction)
-        }
+        Button("Done") { app.ipodSession = nil }.keyboardShortcut(.defaultAction)
       }
-      .padding()
-      Divider()
-      LogView(lines: session.lines)
+    })
+  }
+
+  private var subtitle: String? {
+    switch session.state {
+    case .running:
+      if session.progress[.database].status != .waiting { return "Almost done. Don't unplug the iPod." }
+      if let left = session.progress.secondsLeft { return "\(TimeLeft.text(left)) left".capitalizedFirst }
+      return "Working out what to copy…"
+    case .done: return session.outcome
+    case .failed: return session.errorMessage?.capitalizedFirst
+    case .aborted: return "The iPod was left as it was."
     }
   }
 
   private var title: String {
     let name = session.device.volumeName
     switch (session.state, session.job) {
-    case (.running, .copy): return "Copying to \(name)…"
-    case (.running, .remove): return "Removing Merlin content from \(name)…"
+    case (.running, .copy): return session.aborting ? "Stopping…" : "Copying your library to \(name)"
+    case (.running, .remove): return "Removing Merlin content from \(name)"
     case (.done, .copy): return "\(name) is up to date"
     case (.done, .remove): return "Merlin content removed"
     case (.failed, _): return "Couldn't update \(name)"
-    case (.aborted, _): return "Cancelled"
+    case (.aborted, _): return "Copy cancelled"
     }
   }
 }

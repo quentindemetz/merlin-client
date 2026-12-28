@@ -41,14 +41,16 @@ public struct IPodContent {
 
   /// converted: where MP3 copies of non-MP3 files are cached (nil: such
   /// files are left out).
+  /// onConverted: see DeviceAudio.
   public static func build(library: MediaLibrary, target: String, converted: URL? = nil, cancel: CancelToken? = nil,
+                           onConverted: (@Sendable (Int, Int, String) -> Void)? = nil,
                            say: @escaping (String) -> Void = { _ in }) throws -> IPodContent {
     var content = IPodContent()
     let synced = library.syncedFolders(target)
     var sendable = DeviceAudio.Result()
     if let converted {
       let audio = DeviceAudio(library: library, cacheDir: converted)
-      sendable = try audio.files(for: synced.flatMap(\.1), device: .ipod, cancel: cancel, say: say)
+      sendable = try audio.files(for: synced.flatMap(\.1), device: .ipod, cancel: cancel, onConverted: onConverted, say: say)
       audio.prune(keeping: Set(library.allTracks().map(\.id)))
     } else {
       for t in synced.flatMap(\.1) where t.isMP3 { sendable.files[t.id] = library.url(t.audio) }
@@ -132,13 +134,36 @@ public final class IPodTransfer: @unchecked Sendable {
   let cancel: CancelToken?
   let fm = FileManager.default
 
-  public init(device: IPodDevice, out: SyncOutput, cancel: CancelToken? = nil) {
+  private var progress = IPodProgress()
+  /// Called from the transfer's thread as things move on (often: once per
+  /// chunk copied).
+  private let onProgress: ((IPodProgress) -> Void)?
+
+  public init(device: IPodDevice, out: SyncOutput, cancel: CancelToken? = nil, onProgress: ((IPodProgress) -> Void)? = nil) {
     self.device = device
+    self.onProgress = onProgress
     self.out = out
     self.cancel = cancel
   }
 
   var manifestURL: URL { device.itunesDir.appendingPathComponent("Merlin.json") }
+
+  // MARK: Progress
+
+  private func update(_ change: (inout IPodProgress) -> Void) {
+    change(&progress)
+    onProgress?(progress)
+  }
+
+  /// Marks the step under way when the job fails.
+  private func tracked<T>(_ job: () throws -> T) throws -> T {
+    do {
+      return try job()
+    } catch {
+      update { $0.stop(error is CancellationError ? .stopped : .failed) }
+      throw error
+    }
+  }
 
   // MARK: Manifest
 
@@ -213,8 +238,55 @@ public final class IPodTransfer: @unchecked Sendable {
 
   // MARK: Transfer
 
+  /// How many missing tracks the log names.
+  private static let namesListed = 5
+  /// What copying is expected to take at first; the actual pace takes over
+  /// within seconds.
+  private static let fileSeconds = 0.2
+  private static let coverSeconds = 0.03
+  private static let bytesPerSecond = 8_000_000.0
+
+  private static func copyCost(_ item: IPodContent.Item) -> Double { fileSeconds + Double(size(item.source)) / bytesPerSecond }
+
+  /// Copies the library's folders chosen for this iPod.
+  /// converted: where MP3 copies of non-MP3 files are cached.
   @discardableResult
-  public func run(_ content: IPodContent) throws -> Summary {
+  public func run(library: MediaLibrary, converted: URL) throws -> Summary {
+    try tracked {
+      progress = IPodProgress()
+      update { $0.begin(.prepare) }
+      let started = monotonic()
+      let content = try IPodContent.build(library: library, target: IPodContent.target(device), converted: converted, cancel: cancel,
+                                          onConverted: { [self] done, total, title in
+        update {
+          $0[.prepare].filesDone = done
+          $0[.prepare].filesTotal = total
+          $0[.prepare].current = title.isEmpty ? nil : title
+          $0[.prepare].secondsLeft = done > 0 ? (monotonic() - started) / Double(done) * Double(total - done) : nil
+        }
+      }, say: { [self] in say($0) })
+      say("\(content.items.count) track(s) in \(content.folders.count) folder(s) from your library")
+      let tracks = counted(content.items.count, "track"), missing = content.missing
+      if !missing.isEmpty {
+        say("warning: \(missing.count) track(s) can't be converted or have no file, skipped: "
+          + missing.prefix(Self.namesListed).joined(separator: ", ") + (missing.count > Self.namesListed ? "…" : ""))
+      }
+      update {
+        $0.complete(.prepare, missing.isEmpty ? tracks : "\(tracks) · \(missing.count) left out: couldn't be converted or found",
+                    warning: !missing.isEmpty)
+      }
+      return try run(content)
+    }
+  }
+
+  @discardableResult
+  public func run(_ content: IPodContent) throws -> Summary { try tracked { try transfer(content) } }
+
+  private func transfer(_ content: IPodContent) throws -> Summary {
+    update {
+      $0.begin(.check)
+      $0[.check].filesTotal = content.items.count
+    }
     let db = try loadDatabase()
     if let problem = device.problem(existing: db) { throw MerlinError(problem) }
     var manifest = loadManifest()
@@ -232,8 +304,10 @@ public final class IPodTransfer: @unchecked Sendable {
     var newManifest = Manifest()
     var covers: [(dbid: UInt64, album: String, url: URL)] = []
 
-    for item in content.items {
+    var skipped = 0
+    for (i, item) in content.items.enumerated() {
       try cancel.check()
+      update { $0[.check].filesDone = i }
       let size = Self.size(item.source)
       let previous = manifest.tracks[item.uuid]
       var path: String
@@ -251,6 +325,7 @@ public final class IPodTransfer: @unchecked Sendable {
       } catch {
         say("  skipped \(item.title): \(error.userMessage)")
         toCopy.removeAll { $0.0.uuid == item.uuid }
+        skipped += 1
         continue
       }
       let dbid = previous?.dbid ?? ITunesDB.randomID()
@@ -274,16 +349,13 @@ public final class IPodTransfer: @unchecked Sendable {
       throw MerlinError("not enough space on the iPod: \(Self.megabytes(needed)) needed, \(Self.megabytes(device.freeSpace)) free")
     }
 
+    showPlan(toCopy, bytes: Int(needed), skipped: skipped, covers: covers.count)
+
     // Copy, and undo the copies if anything fails before the database is written.
     var copied: [URL] = []
     do {
-      for (i, (item, path)) in toCopy.enumerated() {
-        try cancel.check()
-        let dest = fileURL(path)
-        copied.append(dest)
-        try copy(item.source, to: dest, label: "  [\(i + 1)/\(toCopy.count)] \(item.title)")
-        summary.copied += 1
-      }
+      try copyFiles(toCopy, copied: &copied)
+      summary.copied = toCopy.count
 
       var playlists: [ITunesPlaylist] = []
       let wanted = Set(tracks.map(\.dbid))
@@ -305,15 +377,8 @@ public final class IPodTransfer: @unchecked Sendable {
 
       // Covers: thumbnails and ArtworkDB first, then the iTunesDB.
       newManifest.artworkFiles = manifest.artworkFiles
-      var art: IPodArtworkUpdate?
-      do {
-        if !covers.isEmpty { say("Preparing covers…") }
-        art = try prepareArtwork(db, covers: covers, merlin: merlinDBIDs.union(tracks.map(\.dbid)), oldFiles: manifest.artworkFiles)
-      } catch let e as CancellationError {
-        throw e
-      } catch {
-        say("warning: covers left out (\(error.userMessage))")
-      }
+      let art = try makeCovers(db, covers, merlin: merlinDBIDs.union(tracks.map(\.dbid)), oldFiles: manifest.artworkFiles)
+      update { $0.begin(.database) }
       let backup = try art.flatMap(commitArtwork)
       do {
         try write(db)
@@ -331,6 +396,10 @@ public final class IPodTransfer: @unchecked Sendable {
       throw error
     }
 
+    update {
+      $0.complete(.database, "\(counted(db.trackCount, "track")) on the iPod")
+      $0.begin(.cleanup)
+    }
     manifest = newManifest
     try JSON.data(manifest.json, pretty: true).write(to: manifestURL, options: .atomic)
     clearDeviceRecords()
@@ -338,12 +407,99 @@ public final class IPodTransfer: @unchecked Sendable {
       try? fm.removeItem(at: fileURL(path))
     }
     Darwin.sync()
+    update { $0.complete(.cleanup) }
     return summary
+  }
+
+  private static func pace(_ toCopy: [(IPodContent.Item, String)]) -> PaceEstimator {
+    PaceEstimator(total: toCopy.reduce(0) { $0 + copyCost($1.0) })
+  }
+
+  /// What the check found, and what the next steps will do.
+  private func showPlan(_ toCopy: [(IPodContent.Item, String)], bytes: Int, skipped: Int, covers: Int) {
+    let toSend = toCopy.isEmpty ? "Everything is already there" : "\(counted(toCopy.count, "track")) to copy"
+    update {
+      $0.complete(.check, skipped > 0 ? "\(toSend) · \(skipped) left out: unreadable" : toSend, warning: skipped > 0)
+      $0[.audio].filesTotal = toCopy.count
+      $0[.audio].bytesTotal = bytes
+      $0[.audio].secondsLeft = Self.pace(toCopy).secondsLeft
+      $0[.artwork].filesTotal = covers
+      if !device.coverFormats.isEmpty { $0[.artwork].secondsLeft = Double(covers) * coverCost }
+      $0[.audio].status = .running // not begin(): the totals are known
+    }
+  }
+
+  private func copyFiles(_ toCopy: [(IPodContent.Item, String)], copied: inout [URL]) throws {
+    var pace = Self.pace(toCopy)
+    for (i, (item, path)) in toCopy.enumerated() {
+      try cancel.check()
+      let dest = fileURL(path)
+      copied.append(dest)
+      let label = trackLabel(item.title, item.artist), size = Self.size(item.source)
+      let cost = Self.copyCost(item), started = monotonic(), before = progress[.audio].bytesDone
+      update { $0[.audio].current = label }
+      try copy(item.source, to: dest, label: "  [\(i + 1)/\(toCopy.count)] \(label)") { done in
+        update {
+          $0[.audio].bytesDone = before + done
+          $0[.audio].secondsLeft = pace.secondsLeft(doing: cost * Double(done) / Double(max(size, 1)))
+        }
+      }
+      pace.record(cost: cost, seconds: monotonic() - started)
+      update {
+        $0[.audio].filesDone = i + 1
+        $0[.audio].bytesDone = before + size
+        $0[.audio].secondsLeft = pace.secondsLeft
+      }
+    }
+    update { $0.complete(.audio, toCopy.isEmpty ? "Nothing new to copy" : "\(counted(toCopy.count, "track")) copied") }
+  }
+
+  private var coverCost: Double {
+    Self.coverSeconds + Double(device.coverFormats.reduce(0) { $0 + $1.byteSize }) / Self.bytesPerSecond
+  }
+
+  /// The covers are a bonus: without them, the copy goes on.
+  private func makeCovers(_ db: ITunesDB, _ covers: [(dbid: UInt64, album: String, url: URL)], merlin: Set<UInt64>,
+                          oldFiles: [String]) throws -> IPodArtworkUpdate? {
+    update { $0[.artwork].status = .running }
+    if !covers.isEmpty { say("Preparing covers…") }
+    var pace = PaceEstimator(total: Double(covers.count) * coverCost)
+    var started = monotonic()
+    do {
+      let art = try prepareArtwork(db, covers: covers, merlin: merlin, oldFiles: oldFiles) { i in
+        if i > 0 { pace.record(cost: coverCost, seconds: monotonic() - started) }
+        started = monotonic()
+        update {
+          $0[.artwork].filesDone = i
+          $0[.artwork].current = covers[i].album
+          $0[.artwork].secondsLeft = pace.secondsLeft
+        }
+      }
+      if covers.isEmpty || art?.images == 0 {
+        update { $0.complete(.artwork, "No covers to add") }
+      } else if let art {
+        update { $0.complete(.artwork, "\(counted(art.images, "cover")) ready") }
+      } else {
+        let unsupported = device.coverFormats.isEmpty
+        update { $0.complete(.artwork, unsupported ? "This iPod doesn't show covers" : "Covers left out", warning: !unsupported) }
+      }
+      return art
+    } catch let e as CancellationError {
+      throw e
+    } catch {
+      say("warning: covers left out (\(error.userMessage))")
+      update { $0.complete(.artwork, "Covers left out", warning: true) }
+      return nil
+    }
   }
 
   /// Takes everything Merlin put on the iPod off it.
   @discardableResult
-  public func removeAll() throws -> Int {
+  public func removeAll() throws -> Int { try tracked(removeEverything) }
+
+  private func removeEverything() throws -> Int {
+    progress = IPodProgress(IPodStep.removing)
+    update { $0.begin(.database) }
     let db = try loadDatabase()
     if let problem = device.problem(existing: db) { throw MerlinError(problem) }
     let manifest = loadManifest()
@@ -359,11 +515,20 @@ public final class IPodTransfer: @unchecked Sendable {
       if let art { rollbackArtwork(art, backup: backup) }
       throw error
     }
+    update {
+      $0.complete(.database, "\(counted(db.trackCount, "track")) left on the iPod")
+      $0.begin(.cleanup)
+      $0[.cleanup].filesTotal = manifest.tracks.count
+    }
     if let art { finishArtwork(art) }
     try? fm.removeItem(at: manifestURL)
     clearDeviceRecords()
-    for t in manifest.tracks.values { try? fm.removeItem(at: fileURL(t.path)) }
+    for t in manifest.tracks.values {
+      try? fm.removeItem(at: fileURL(t.path))
+      update { $0[.cleanup].filesDone += 1 }
+    }
     Darwin.sync()
+    update { $0.complete(.cleanup, "\(counted(manifest.tracks.count, "Merlin track")) removed") }
     return manifest.tracks.count
   }
 
@@ -449,7 +614,7 @@ public final class IPodTransfer: @unchecked Sendable {
     throw MerlinError("could not find a free file name on the iPod")
   }
 
-  private func copy(_ src: URL, to dest: URL, label: String) throws {
+  private func copy(_ src: URL, to dest: URL, label: String, onBytes: (Int) -> Void) throws {
     let input = try FileHandle(forReadingFrom: src)
     defer { try? input.close() }
     fm.createFile(atPath: dest.path, contents: nil)
@@ -461,6 +626,7 @@ public final class IPodTransfer: @unchecked Sendable {
       try cancel.check()
       try output.write(contentsOf: chunk)
       done += chunk.count
+      onBytes(done)
       out.print("\r\(label) \(done * 100 / total)%")
     }
     try output.synchronize()
