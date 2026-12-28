@@ -114,6 +114,7 @@ struct IPodStatus {
 
 struct IPodView: View {
   @Environment(AppModel.self) private var app
+  @ViewState private var showContents = false
 
   var body: some View {
     Group {
@@ -122,7 +123,16 @@ struct IPodView: View {
       } else if app.ipods.isEmpty {
         NoIPodView()
       } else {
-        IPodStartView()
+        Group {
+          if showContents { IPodContentsView() } else { IPodStartView() }
+        }
+        .toolbar {
+          Picker("View", selection: $showContents) {
+            Text("Copy").tag(false)
+            Text("On This iPod").tag(true)
+          }
+          .pickerStyle(.segmented)
+        }
       }
     }
     .navigationTitle("iPod")
@@ -287,6 +297,7 @@ struct IPodSessionView: View {
 
 /// No iPod mounted: says whether one is plugged in anyway (on USB, without
 /// a disk, or with a disk macOS didn't mount), checking every 2 seconds.
+/// Otherwise shows what the iPods held when last connected.
 struct NoIPodView: View {
   @Environment(AppModel.self) private var app
   @ViewState private var usb: [IPodUSB] = []
@@ -323,6 +334,8 @@ struct NoIPodView: View {
           .multilineTextAlignment(.leading)
           .frame(maxWidth: 520)
         }
+      } else if !app.ipodSnapshots.isEmpty {
+        IPodContentsView()
       } else {
         ContentUnavailableView {
           Label("Connect an iPod", systemImage: "ipod")

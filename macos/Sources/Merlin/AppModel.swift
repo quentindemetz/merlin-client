@@ -85,6 +85,8 @@ final class AppModel {
   var ipodSession: IPodSession?
   /// Bumped when an iPod's content changed.
   var ipodVersion = 0
+  /// What each iPod held when last connected, the latest first.
+  private(set) var ipodSnapshots: [IPodSnapshot] = []
   @ObservationIgnored private var mountObservers: [NSObjectProtocol] = []
   /// The traffic filter, shared by every sync so the admin password is asked
   /// at most once per app session.
@@ -113,7 +115,9 @@ final class AppModel {
     let path = UserDefaults.standard.string(forKey: Self.libraryPathKey)
     openLibrary(at: path.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? Self.defaultLibraryURL, remember: false)
     location.onChange = { [weak self] in self?.locationStatus = $0 }
+    ipodSnapshots = IPodSnapshotStore(dir: config.ipodsDir).load()
     ipods = IPodDevice.connected()
+    snapshotIPods(ipods)
     let center = NSWorkspace.shared.notificationCenter
     for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
       mountObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -417,7 +421,24 @@ final class AppModel {
 
   func refreshIPods() {
     let found = IPodDevice.connected()
-    if found != ipods { ipods = found }
+    guard found != ipods else { return }
+    let new = found.filter { !ipods.contains($0) }
+    ipods = found
+    snapshotIPods(new)
+  }
+
+  /// Remembers what these iPods hold, to browse it once they're unplugged.
+  /// An iPod that can't be read keeps its last snapshot.
+  private func snapshotIPods(_ devices: [IPodDevice]) {
+    // During a copy, ipodsChanged does it at the end.
+    guard !devices.isEmpty, ipodSession?.isRunning != true else { return }
+    let store = IPodSnapshotStore(dir: config.ipodsDir)
+    Task {
+      ipodSnapshots = await Task.detached {
+        for d in devices { try? store.save(IPodSnapshot.read(d)) }
+        return store.load()
+      }.value
+    }
   }
 
   func startIPod(_ device: IPodDevice, job: IPodSession.Job) {
@@ -431,12 +452,16 @@ final class AppModel {
   func ipodsChanged() {
     ipodVersion += 1
     refreshIPods()
+    snapshotIPods(ipods)
   }
 
   func eject(_ device: IPodDevice) {
     let url = device.mountPoint
+    let store = IPodSnapshotStore(dir: config.ipodsDir)
     Task {
       let error: String? = await Task.detached {
+        // Finder may have changed it since it was mounted.
+        try? store.save(IPodSnapshot.read(device))
         do {
           try NSWorkspace.shared.unmountAndEjectDevice(at: url)
           return nil
@@ -445,6 +470,7 @@ final class AppModel {
         }
       }.value
       if let error { fail("Couldn't eject \(device.volumeName): \(error)") } else { notify("\(device.volumeName) ejected — you can unplug it") }
+      ipodSnapshots = await Task.detached { store.load() }.value
       refreshIPods()
     }
   }

@@ -364,7 +364,7 @@ public final class IPodTransfer: @unchecked Sendable {
   public func merlinTrackCount() -> Int { loadManifest().tracks.count }
 
   /// Applies "Play Counts" and returns the On-The-Go playlists (as dbids).
-  private func readDeviceRecords(_ db: ITunesDB) throws -> [[UInt64]] {
+  func readDeviceRecords(_ db: ITunesDB) throws -> [[UInt64]] {
     let playCounts = device.itunesDir.appendingPathComponent("Play Counts")
     if let data = try? Data(contentsOf: playCounts), !data.isEmpty {
       do { try db.applyPlayCounts(data) } catch { say("  note: ignored the iPod's play counts (\(error))") }

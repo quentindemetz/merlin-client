@@ -24,6 +24,7 @@ public final class Config: @unchecked Sendable {
 
   public var tokenStore: TokenStore { TokenStore(url: home.appendingPathComponent("tokens.json")) }
   public var cacheDir: URL { home.appendingPathComponent("cache") }
+  public var ipodsDir: URL { home.appendingPathComponent("ipods") }
   public var logDir: URL { home.appendingPathComponent("logs") }
   public var isolationStateURL: URL { home.appendingPathComponent("isolation.json") }
 

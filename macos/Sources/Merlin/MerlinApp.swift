@@ -168,7 +168,7 @@ struct MainView: View {
           }
           .tag(SidebarItem.sync)
           Label {
-            Text(app.ipods.first?.volumeName ?? "iPod").lineLimit(1)
+            Text(app.ipods.first?.volumeName ?? app.ipodSnapshots.first?.name ?? "iPod").lineLimit(1)
           } icon: {
             Image(systemName: "ipod")
               .symbolEffect(.pulse, isActive: app.ipodSession?.isRunning == true)

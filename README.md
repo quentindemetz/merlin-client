@@ -135,6 +135,10 @@ It also folds the iPod's play counts and On-The-Go playlists in.
   artwork writer). Merlin's thumbnails go into their own `.ithmb` files, rewritten
   at each copy; the owner's artwork is kept. Covers show on the iPod photo,
   video, classic and nano 1–4.
+* **Browsing without the iPod:** each time an iPod is connected, copied to or
+  ejected from the app, Merlin saves a list of its tracks and playlists in
+  `~/.config/merlin/ipods`. *Send To › iPod* shows that list, with its date, when
+  no iPod is connected (*On This iPod* when one is).
 * Not supported: shuffle, nano 5+, touch.
 * Turn off automatic syncing for the iPod in Finder, or Finder may remove what
   Merlin copied.

@@ -1,0 +1,176 @@
+import MerlinCore
+import SwiftUI
+
+/// What an iPod holds, from the snapshot taken when it was last connected:
+/// albums and playlists on the left, tracks on the right.
+struct IPodContentsView: View {
+  @Environment(AppModel.self) private var app
+  @ViewState private var selectedIPod: String?
+  @ViewState private var selectedGroup: String?
+  @ViewState private var searchText = ""
+
+  /// One line of the left list.
+  struct Group: Identifiable {
+    let id: String
+    let name: String
+    let detail: String?
+    let symbol: String
+    let tracks: [IPodSnapshot.Track]
+  }
+
+  /// A track in a group; a playlist can hold the same one twice.
+  struct Row: Identifiable {
+    let id: Int
+    let track: IPodSnapshot.Track
+  }
+
+  private var snapshot: IPodSnapshot? {
+    let all = app.ipodSnapshots
+    let connected = Set(app.ipods.map(\.syncID))
+    return all.first { $0.id == selectedIPod } ?? all.first { connected.contains($0.id) } ?? all.first
+  }
+
+  var body: some View {
+    if let snapshot {
+      content(snapshot)
+    } else {
+      ContentUnavailableView("Nothing read yet", systemImage: "ipod",
+                             description: Text("The iPod's contents show here once Merlin has read its music database."))
+    }
+  }
+
+  private func content(_ snapshot: IPodSnapshot) -> some View {
+    let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    let shown = query.isEmpty ? snapshot.tracks : snapshot.tracks.filter { t in
+      [t.title, t.artist, t.album].contains { $0?.localizedStandardContains(query) == true }
+    }
+    let ids = Set(shown.map(\.id))
+    let all = Group(id: "all", name: "All Tracks", detail: nil, symbol: "music.note.list", tracks: shown)
+    let albums = snapshot.albums.compactMap { a in
+      group("album:\(a.tracks[0].id)", a.name.isEmpty ? "No Album" : a.name, a.artist, "square.stack", a.tracks.filter { ids.contains($0.id) })
+    }
+    let playlists = snapshot.playlists.enumerated().compactMap { i, p in
+      group("playlist:\(i)", p.name, nil, "music.note.list",
+            p.tracks.filter { ids.contains($0) && snapshot.tracks.indices.contains($0) }.map { snapshot.tracks[$0] })
+    }
+    let group = (albums + playlists).first { $0.id == selectedGroup } ?? all
+    return VStack(spacing: 0) {
+      header(snapshot)
+      Divider()
+      if snapshot.tracks.isEmpty {
+        ContentUnavailableView("No music on this iPod", systemImage: "ipod")
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else {
+        HSplitView {
+          VStack(spacing: 0) {
+            SearchField(prompt: "Search this iPod", text: $searchText).padding(10)
+            Divider()
+            List(selection: Binding(get: { group.id }, set: { selectedGroup = $0 })) {
+              row(all)
+              if !albums.isEmpty { Section("Albums") { ForEach(albums) { row($0) } } }
+              if !playlists.isEmpty { Section("Playlists") { ForEach(playlists) { row($0) } } }
+            }
+          }
+          .frame(minWidth: 200, idealWidth: 240, maxWidth: 340)
+          tracks(group, query: query).frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+        }
+      }
+    }
+  }
+
+  private func group(_ id: String, _ name: String, _ detail: String?, _ symbol: String, _ tracks: [IPodSnapshot.Track]) -> Group? {
+    // An empty playlist still shows, except in a search.
+    if tracks.isEmpty && !searchText.isEmpty { return nil }
+    return Group(id: id, name: name, detail: detail, symbol: symbol, tracks: tracks)
+  }
+
+  private func header(_ snapshot: IPodSnapshot) -> some View {
+    HStack(spacing: 14) {
+      Image(systemName: "ipod").font(.system(size: 36)).foregroundStyle(.tint)
+      VStack(alignment: .leading, spacing: 2) {
+        if app.ipodSnapshots.count > 1 {
+          Picker("iPod", selection: Binding(get: { snapshot.id }, set: { selectedIPod = $0; selectedGroup = nil })) {
+            ForEach(app.ipodSnapshots) { Text($0.name).tag($0.id) }
+          }
+          .labelsHidden()
+          .fixedSize()
+        } else {
+          Text(snapshot.name).font(.title2.bold())
+        }
+        Text(details(snapshot)).font(.caption).foregroundStyle(.secondary)
+      }
+      Spacer()
+      if app.ipods.contains(where: { $0.syncID == snapshot.id }) {
+        Label("Connected", systemImage: "cable.connector").font(.callout).foregroundStyle(.secondary)
+      } else {
+        VStack(alignment: .trailing, spacing: 2) {
+          Text("Not connected").font(.callout)
+          Text("As of \(snapshot.date.formatted(date: .abbreviated, time: .shortened))").font(.caption)
+        }
+        .foregroundStyle(.secondary)
+      }
+    }
+    .padding(12)
+  }
+
+  private func details(_ s: IPodSnapshot) -> String {
+    let merlin = s.tracks.filter { $0.libraryID != nil }.count
+    return [s.modelName, "\(s.tracks.count) track(s)", merlin > 0 ? "\(merlin) from Merlin" : nil,
+            "\(bytes(s.freeSpace)) free of \(bytes(s.totalSpace))"].compactMap { $0 }.joined(separator: " · ")
+  }
+
+  private func row(_ g: Group) -> some View {
+    HStack(spacing: 10) {
+      LocalCover(url: g.id.hasPrefix("album:") ? g.tracks.lazy.compactMap(cover).first : nil, symbol: g.symbol, size: 32,
+                 version: app.libraryVersion)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(g.name).lineLimit(2)
+        Text([g.detail, "\(g.tracks.count) track\(g.tracks.count == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " · "))
+          .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+      }
+    }
+    .padding(.vertical, 2)
+    .tag(g.id)
+  }
+
+  @ViewBuilder
+  private func tracks(_ g: Group, query: String) -> some View {
+    if g.tracks.isEmpty {
+      if query.isEmpty { ContentUnavailableView("Empty playlist", systemImage: "music.note.list") } else { ContentUnavailableView.search(text: query) }
+    } else {
+      VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 4) {
+          Text(g.name).font(.title2.bold()).lineLimit(2)
+          Text([g.detail, "\(g.tracks.count) track(s)", CatalogFormat.duration(g.tracks.reduce(0) { $0 + $1.durationMS } / 1000),
+                bytes(g.tracks.reduce(0) { $0 + Int64($1.size) })].compactMap { $0 }.joined(separator: " · "))
+            .foregroundStyle(.secondary)
+        }
+        .padding(12)
+        Divider()
+        Table(g.tracks.enumerated().map { Row(id: $0, track: $1) }) {
+          TableColumn("#") { r in Text("\(r.id + 1)").foregroundStyle(.secondary).monospacedDigit() }.width(36)
+          TableColumn("Title") { r in
+            VStack(alignment: .leading, spacing: 1) {
+              Text(r.track.title).lineLimit(1)
+              Text([r.track.artist, r.track.album].compactMap { $0 }.joined(separator: " · "))
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+          }
+          TableColumn("Plays") { r in Text(r.track.plays > 0 ? "\(r.track.plays)" : "").monospacedDigit().foregroundStyle(.secondary) }.width(44)
+          TableColumn("Time") { r in
+            Text(CatalogFormat.duration(r.track.durationMS / 1000) ?? "").monospacedDigit().foregroundStyle(.secondary)
+          }
+          .width(56)
+        }
+      }
+    }
+  }
+
+  /// The cover in the library of a track Merlin copied, if it's still there.
+  private func cover(_ t: IPodSnapshot.Track) -> URL? {
+    guard let library = app.library, let track = t.libraryID.flatMap(library.track) else { return nil }
+    return (library.folder(track.folderID)?.cover ?? track.cover).map(library.url)
+  }
+
+  private func bytes(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+}

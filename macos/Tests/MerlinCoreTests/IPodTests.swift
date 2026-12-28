@@ -374,6 +374,41 @@ func track(_ title: String, album: String = "Album", artist: String = "Artist", 
     for t in manifest.tracks.values { #expect(!FileManager.default.fileExists(atPath: transfer.fileURL(t.path).path)) }
   }
 
+  @Test func snapshotOutlivesTheConnection() throws {
+    let ipod = try device()
+    let owner = ITunesDB(name: "iPod")
+    owner.replace(tracks: [track("B side", album: "Mine", dbid: 7), track("A side", album: "Mine", dbid: 8)], removing: [],
+                  playlists: [ITunesPlaylist(name: "Mix", id: 5, trackDBIDs: [8, 7, 8])], removingPlaylists: [])
+    try owner.data().write(to: ipod.databaseURL)
+    try IPodTransfer(device: ipod, out: Captured()).run(try IPodContent.build(library: library(), target: Self.target))
+    var w = ByteWriter() // since then, the iPod played "B side" twice and made an On-The-Go playlist
+    w.tag("mhdp"); w.u32(0x60); w.u32(0x10); w.u32(1); w.zeros32(20); w.u32(2); w.u32(0); w.u32(0); w.u32(0)
+    let playCounts = ipod.itunesDir.appendingPathComponent("Play Counts")
+    try Data(w.bytes).write(to: playCounts)
+    var o = ByteWriter()
+    o.tag("mhpo"); o.u32(0x14); o.u32(4); o.u32(1); o.u32(0); o.u32(1)
+    try Data(o.bytes).write(to: ipod.itunesDir.appendingPathComponent("OTGPlaylistInfo"))
+    let before = try Data(contentsOf: ipod.databaseURL)
+
+    let store = IPodSnapshotStore(dir: dir.appendingPathComponent("ipods"))
+    #expect(store.load().isEmpty)
+    let snapshot = try IPodSnapshot.read(ipod)
+    try store.save(snapshot)
+    #expect(try Data(contentsOf: ipod.databaseURL) == before && FileManager.default.fileExists(atPath: playCounts.path), "reading changes nothing")
+
+    try FileManager.default.removeItem(at: mount)
+    #expect(throws: (any Error).self) { try IPodSnapshot.read(ipod) }
+    let saved = try #require(store.load().first)
+    #expect(saved == snapshot)
+    #expect(saved.name == ipod.volumeName && saved.tracks.count == 6)
+    #expect(saved.tracks.map(\.libraryID) == [nil, nil, "t1", "t2", "t4", "t5"])
+    #expect(saved.tracks[0].plays == 2 && saved.tracks[0].durationMS == 2000 && saved.tracks[0].size == 1000)
+    #expect(saved.playlists.first == IPodSnapshot.Playlist(name: "Mix", tracks: [1, 0, 1]))
+    #expect(saved.playlists.last == IPodSnapshot.Playlist(name: "On-The-Go 1", tracks: [1]))
+    #expect(saved.albums.map(\.name) == ["Comptines", "Comptines", "Les Belles Histoires", "Mine"])
+    #expect(saved.albums[2].tracks.map(\.title) == ["Monsieur Loup", "Le Chat"])
+  }
+
   @Test func aStrayITunesSDDoesNotMakeAVideoAShuffle() throws {
     let ipod = try device()
     try Data(count: 104).write(to: ipod.itunesDir.appendingPathComponent("iTunesSD"))
