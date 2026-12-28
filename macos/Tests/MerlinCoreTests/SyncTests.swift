@@ -602,17 +602,24 @@ final class SyncTests {
     #expect(abs(e.model.fixed - 0.7) < 0.05)
   }
 
-  @Test func abortIsReportedAsUserAbort() {
+  @Test func abortIsReportedAsUserAbort() throws {
     fake.silentUploads = Set(2...100)
     let token = CancelToken()
     let s = Sync(
       backend: backend, cacheDir: dir, wifi: NoWifi(net),
-      speaker: SpeakerOptions(host: "127.0.0.1", port: fake.port, ackTimeout: 5, cancel: token),
+      speaker: SpeakerOptions(host: "127.0.0.1", port: fake.port, ackTimeout: Speaker.maxTimeout, cancel: token),
       out: Captured(), timing: Self.fast)
-    DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { token.cancel() }
-    let started = Date()
+    // Aborts once the speaker leaves an upload unanswered. On its own thread,
+    // and timed from the abort: a busy machine can take seconds to get there.
+    let aborted = Locked<Date?>(nil)
+    Thread.detachNewThread { [fake] in
+      while fake.commands.count(where: { $0 == WireProtocol.Cmd.uploadFile }) < 2 { Thread.sleep(forTimeInterval: 0.01) }
+      aborted.mutate { $0 = Date() }
+      token.cancel()
+    }
     #expect(throws: CancellationError.self) { try s.run() }
-    #expect(Date().timeIntervalSince(started) < 3, "aborting doesn't wait for the 5 s timeout")
+    let seconds = try Date().timeIntervalSince(#require(aborted.value))
+    #expect(seconds < Speaker.maxTimeout / 3, "aborting doesn't wait for the speaker's answer")
     #expect(lastReport.str("status_code") == "800_FAILED_ON_USER_ABORT")
   }
 }
