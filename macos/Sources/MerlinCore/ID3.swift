@@ -102,7 +102,8 @@ public enum ID3 {
   static func tagSize(_ head: Data) -> Int? {
     let h = [UInt8](head)
     guard h.count == Header.length, h.starts(with: Header.magic), h[Header.major] != Header.invalidVersion,
-          h[Header.minor] != Header.invalidVersion, h[Header.size].allSatisfy({ $0 <= syncsafeMask }) else { return nil }
+      h[Header.minor] != Header.invalidVersion, h[Header.size].allSatisfy({ $0 <= syncsafeMask })
+    else { return nil }
     return syncsafe(h[Header.size])
   }
 

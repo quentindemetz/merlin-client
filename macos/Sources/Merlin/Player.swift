@@ -34,7 +34,8 @@ final class Player {
   var hasNext: Bool { index + 1 < queue.count }
 
   init() {
-    timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: Self.refreshInterval, preferredTimescale: Self.timescale), queue: .main) { [weak self] t in
+    let interval = CMTime(seconds: Self.refreshInterval, preferredTimescale: Self.timescale)
+    timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] t in
       MainActor.assumeIsolated { self?.tick(t) }
     }
     endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in

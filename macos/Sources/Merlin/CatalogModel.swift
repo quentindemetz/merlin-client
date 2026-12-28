@@ -29,7 +29,8 @@ enum CatalogRoute: Hashable {
   /// Same page (titles aside).
   func matches(_ other: CatalogRoute) -> Bool {
     switch (self, other) {
-    case let (.page(a, _), .page(b, _)), let (.taxon(a, _), .taxon(b, _)), let (.pack(a, _), .pack(b, _)), let (.ownedPack(a, _), .ownedPack(b, _)): return a == b
+    case let (.page(a, _), .page(b, _)), let (.taxon(a, _), .taxon(b, _)), let (.pack(a, _), .pack(b, _)), let (.ownedPack(a, _), .ownedPack(b, _)):
+      return a == b
     case let (.collection(a), .collection(b)), let (.content(a), .content(b)), let (.magazine(a), .magazine(b)): return a == b
     default: return false
     }
@@ -84,8 +85,9 @@ struct CatalogItem: Identifiable, Hashable {
     if let c = el.obj("content"), el.obj("collection") != nil { return content(c) }
     if let c = el.obj("collection"), let id = c.id("id") {
       let meta = [CatalogFormat.ages(c), CatalogFormat.episodes(c)].compactMap { $0 }.joined(separator: " · ")
-      return CatalogItem(kind: .collection, itemID: id, title: c.text("title") ?? "Collection",
-                         subtitle: meta.isEmpty ? nil : meta, imageURL: CatalogFormat.imageURL(c), episodeCount: c.int("nb_episode"))
+      return CatalogItem(
+        kind: .collection, itemID: id, title: c.text("title") ?? "Collection",
+        subtitle: meta.isEmpty ? nil : meta, imageURL: CatalogFormat.imageURL(c), episodeCount: c.int("nb_episode"))
     }
     if let c = el.obj("content") { return content(c) }
     if let p = el.obj("pack"), let id = p.id("id") {
@@ -100,9 +102,10 @@ struct CatalogItem: Identifiable, Hashable {
   static func content(_ c: JSONObject) -> CatalogItem? {
     guard let id = c.id("id") else { return nil }
     let ep = c.int("episode")
-    return CatalogItem(kind: .content, itemID: id, title: (ep > 0 ? "\(ep). " : "") + (c.text("title") ?? "Episode"),
-                       subtitle: CatalogFormat.duration(of: c), imageURL: CatalogFormat.imageURL(c), episode: ep,
-                       size: CatalogImporter.size(c))
+    return CatalogItem(
+      kind: .content, itemID: id, title: (ep > 0 ? "\(ep). " : "") + (c.text("title") ?? "Episode"),
+      subtitle: CatalogFormat.duration(of: c), imageURL: CatalogFormat.imageURL(c), episode: ep,
+      size: CatalogImporter.size(c))
   }
 
   static func taxon(_ t: JSONObject) -> CatalogItem? {

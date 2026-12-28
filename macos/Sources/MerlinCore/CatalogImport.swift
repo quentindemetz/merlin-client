@@ -92,11 +92,12 @@ public final class CatalogImporter {
     let episode = c.int("episode")
     // Another import may have added it meanwhile.
     if library.merlinContentIDs().contains(id) { return .alreadyThere }
-    let track = try library.insertTrack(folderID: folderID, title: title, artist: c.text("author"),
-                                        episode: episode > 0 ? episode : nil, duration: c["duration"] == nil ? nil : c.int("duration"),
-                                        audio: audio, ext: (1...Self.maxExtensionLength).contains(ext.count) ? ext : "mp3",
-                                        cover: hasCover ? cover : nil, source: .merlin, sourceID: id, sourceName: nil,
-                                        position: episode > 0 ? episode - 1 : nil)
+    let track = try library.insertTrack(
+      folderID: folderID, title: title, artist: c.text("author"),
+      episode: episode > 0 ? episode : nil, duration: c["duration"] == nil ? nil : c.int("duration"),
+      audio: audio, ext: (1...Self.maxExtensionLength).contains(ext.count) ? ext : "mp3",
+      cover: hasCover ? cover : nil, source: .merlin, sourceID: id, sourceName: nil,
+      position: episode > 0 ? episode - 1 : nil)
     return .added(track.id)
   }
 
@@ -154,8 +155,9 @@ public final class CatalogImporter {
     let cover = library.scratchURL("jpg")
     defer { try? FileManager.default.removeItem(at: cover) }
     let hasCover = fetchImage(CatalogFormat.imageURL(col), to: cover)
-    return try library.addFolder(col.text("title") ?? "Collection", section: MediaLibrary.defaultSections[0], source: .merlin,
-                                 sourceID: id, cover: hasCover ? cover : nil)
+    return try library.addFolder(
+      col.text("title") ?? "Collection", section: MediaLibrary.defaultSections[0], source: .merlin,
+      sourceID: id, cover: hasCover ? cover : nil)
   }
 
   /// Covers are nice to have: a failed download only means no cover.

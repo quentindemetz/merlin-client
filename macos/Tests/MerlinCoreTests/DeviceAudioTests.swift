@@ -73,8 +73,10 @@ import Testing
     let (loud, _) = try lib.importFile(try source("loud.mp3"), into: .byAlbum(section: "Musique"), media: media)
     var plan: JSONObject = ["playlistText": #"[{"uuid":"s","title":"Musique","child":[]}]"#, "fileList": [JSONObject]()]
     var said: [String] = []
-    try SpeakerPlaylist(library: lib, settingID: "s1", coverDir: dir.appendingPathComponent("covers"),
-                        convertedDir: dir.appendingPathComponent("converted"), media: media).build(&plan) { said.append($0) }
+    try SpeakerPlaylist(
+      library: lib, settingID: "s1", coverDir: dir.appendingPathComponent("covers"),
+      convertedDir: dir.appendingPathComponent("converted"), media: media
+    ).build(&plan) { said.append($0) }
     let audio = try #require(plan.objs("fileList").first { $0.str("type") == "audio" })
     #expect(audio.str("filename") == "\(loud.id).mp3")
     #expect(audio.str("path") == dir.appendingPathComponent("converted/speaker/\(loud.id).mp3").path)
@@ -96,7 +98,8 @@ import Testing
     let root = dir.appendingPathComponent("old")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let db = try SQLite(url: root.appendingPathComponent(MediaLibrary.databaseName))
-    try db.exec("""
+    try db.exec(
+      """
       CREATE TABLE folders (id TEXT PRIMARY KEY, title TEXT NOT NULL, section TEXT NOT NULL, cover TEXT, source TEXT NOT NULL,
         source_id TEXT, position INTEGER NOT NULL, added_at INTEGER NOT NULL);
       CREATE TABLE tracks (id TEXT PRIMARY KEY, folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE, title TEXT NOT NULL,

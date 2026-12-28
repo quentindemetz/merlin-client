@@ -48,7 +48,9 @@ public enum CatalogFormat {
 
   /// Best guess at an artwork URL (the field name varies across endpoints).
   public static func imageURL(_ x: JSONObject) -> URL? {
-    let keys = x.keys.sorted().filter { $0.range(of: "image|cover|thumbnail|picture|illustration|visual|artwork", options: [.regularExpression, .caseInsensitive]) != nil }
+    let keys = x.keys.sorted().filter {
+      $0.range(of: "image|cover|thumbnail|picture|illustration|visual|artwork", options: [.regularExpression, .caseInsensitive]) != nil
+    }
     for k in keys {
       if let s = x.str(k), s.hasPrefix("http") { return URL(string: Backend.lenientURL(s)) }
       if let o = x.obj(k), let s = o.values.compactMap({ $0 as? String }).first(where: { $0.hasPrefix("http") }) {

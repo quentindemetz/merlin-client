@@ -5,8 +5,10 @@ import os
 /// right after Merlin answers).
 public protocol SpeakerPlanContent {
   /// onConverted: see DeviceAudio.
-  func apply(to plan: inout JSONObject, say: (String) -> Void,
-             onConverted: @escaping @Sendable (Int, Int, String) -> Void) throws -> SpeakerPlaylist.Summary
+  func apply(
+    to plan: inout JSONObject, say: (String) -> Void,
+    onConverted: @escaping @Sendable (Int, Int, String) -> Void
+  ) throws -> SpeakerPlaylist.Summary
 }
 
 /// The speaker gets the library: Merlin's plan keeps its sections (and
@@ -46,8 +48,10 @@ public struct SpeakerPlaylist: SpeakerPlanContent, Sendable {
   private static let resourceBundle: Bundle? = {
     let name = "Merlin_MerlinCore.bundle"
     let here = Bundle(for: ResourceToken.self)
-    let places = [Bundle.main.resourceURL, Bundle.main.bundleURL, Bundle.main.executableURL?.deletingLastPathComponent(),
-                  here.resourceURL, here.bundleURL.deletingLastPathComponent()]
+    let places = [
+      Bundle.main.resourceURL, Bundle.main.bundleURL, Bundle.main.executableURL?.deletingLastPathComponent(),
+      here.resourceURL, here.bundleURL.deletingLastPathComponent(),
+    ]
     return places.compactMap { $0?.appendingPathComponent(name) }
       .first { FileManager.default.fileExists(atPath: $0.path) }
       .flatMap(Bundle.init(url:))
@@ -76,21 +80,26 @@ public struct SpeakerPlaylist: SpeakerPlanContent, Sendable {
 
   /// convertedDir: where converted copies are cached (files that aren't
   /// speaker-ready MP3s).
-  public init(library: MediaLibrary, settingID: String, coverDir: URL, convertedDir: URL? = nil,
-              media: MediaTools = Media(), cancel: CancelToken? = nil) {
+  public init(
+    library: MediaLibrary, settingID: String, coverDir: URL, convertedDir: URL? = nil,
+    media: MediaTools = Media(), cancel: CancelToken? = nil
+  ) {
     self.library = library
     target = Self.target(settingID)
     self.coverDir = coverDir
-    audio = DeviceAudio(library: library, cacheDir: convertedDir ?? coverDir.deletingLastPathComponent().appendingPathComponent("converted"),
-                        media: media)
+    audio = DeviceAudio(
+      library: library, cacheDir: convertedDir ?? coverDir.deletingLastPathComponent().appendingPathComponent("converted"),
+      media: media)
     self.media = media
     self.cancel = cancel
   }
 
   public static func target(_ settingID: String) -> String { "speaker:\(settingID)" }
 
-  public func apply(to plan: inout JSONObject, say: (String) -> Void,
-                    onConverted: @escaping @Sendable (Int, Int, String) -> Void) throws -> Summary {
+  public func apply(
+    to plan: inout JSONObject, say: (String) -> Void,
+    onConverted: @escaping @Sendable (Int, Int, String) -> Void
+  ) throws -> Summary {
     let s = try build(&plan, say: say, onConverted: onConverted)
     say("Sending \(s.tracks) episode(s) in \(s.folders) folder(s) from your library")
     return s
@@ -98,8 +107,10 @@ public struct SpeakerPlaylist: SpeakerPlanContent, Sendable {
 
   @discardableResult
   // swiftlint:disable:next function_body_length
-  public func build(_ plan: inout JSONObject, say: (String) -> Void = { _ in },
-                    onConverted: (@Sendable (Int, Int, String) -> Void)? = nil) throws -> Summary {
+  public func build(
+    _ plan: inout JSONObject, say: (String) -> Void = { _ in },
+    onConverted: (@Sendable (Int, Int, String) -> Void)? = nil
+  ) throws -> Summary {
     guard let text = plan["playlistText"] as? String else { throw MerlinError("plan has no playlistText") }
     guard case .array(let top) = try OrderedJSON.parse(text) else { throw MerlinError("the speaker playlist is not a list") }
 
@@ -127,13 +138,15 @@ public struct SpeakerPlaylist: SpeakerPlanContent, Sendable {
     // Remember Merlin's sections (uuid and cover) for plans that leave them out.
     for n in sectionNodes {
       guard let uuid = n["uuid"]?.stringValue, let title = n["title"]?.stringValue,
-            let url = files.first(where: { ($0.str("filename") as NSString?)?.deletingPathExtension == uuid })?.str("url"),
-            let data = try? JSON.data(["uuid": uuid, "cover": url]) else { continue }
+        let url = files.first(where: { ($0.str("filename") as NSString?)?.deletingPathExtension == uuid })?.str("url"),
+        let data = try? JSON.data(["uuid": uuid, "cover": url])
+      else { continue }
       library.setMeta("speaker_section.\(Self.normalized(title))", String(decoding: data, as: UTF8.self))
     }
     // Sections the speaker can get even if Merlin didn't send them.
-    let known = Set((MediaLibrary.defaultSections + (library.meta("speaker_sections") ?? "").split(separator: "\n").map(String.init))
-      .filter { !Self.isRecent($0) }.map(Self.normalized))
+    let known = Set(
+      (MediaLibrary.defaultSections + (library.meta("speaker_sections") ?? "").split(separator: "\n").map(String.init))
+        .filter { !Self.isRecent($0) }.map(Self.normalized))
     func sectionIndex(_ name: String) -> Int? {
       sectionNodes.firstIndex { Self.normalized($0["title"]?.stringValue ?? "") == Self.normalized(name) }
     }

@@ -81,9 +81,10 @@ enum AtomParser {
   static func parse(_ data: [UInt8], root: String = "mhbd") throws -> Atom {
     guard data.count >= Chunk.minimumHeader, tag(data, 0) == root else {
       if root != "mhbd" { throw ITunesDBError("not an ArtworkDB (missing \(root) header)") }
-      throw ITunesDBError(data.starts(with: Array("dbhm".utf8))
-        ? "this iPod's database is big-endian (not an iPod Merlin supports)"
-        : "not an iTunesDB (missing mhbd header)")
+      throw ITunesDBError(
+        data.starts(with: Array("dbhm".utf8))
+          ? "this iPod's database is big-endian (not an iPod Merlin supports)"
+          : "not an iTunesDB (missing mhbd header)")
     }
     let (root, _) = try atom(data, at: 0, limit: data.count)
     return root
@@ -262,8 +263,10 @@ public struct ITunesTrack: Equatable {
   public var ipodPath: String
   public var dbid: UInt64
 
-  public init(title: String, album: String, artist: String, albumArtist: String = "", genre: String, trackNumber: Int,
-              trackCount: Int, size: Int, durationMS: Int, bitrate: Int, sampleRate: Int, ipodPath: String, dbid: UInt64) {
+  public init(
+    title: String, album: String, artist: String, albumArtist: String = "", genre: String, trackNumber: Int,
+    trackCount: Int, size: Int, durationMS: Int, bitrate: Int, sampleRate: Int, ipodPath: String, dbid: UInt64
+  ) {
     self.title = title
     self.album = album
     self.artist = artist
@@ -316,13 +319,13 @@ public final class ITunesDB {
     var w = ByteWriter()
     w.tag("mhbd"); w.u32(MHBD.header); w.u32(0); w.u32(1)
     w.u32(Self.version)
-    w.u32(0)           // children, set below
+    w.u32(0) // children, set below
     w.u64(Self.randomID())
-    w.u16(1)           // platform: Mac
+    w.u16(1) // platform: Mac
     w.u16(0)
     w.u64(Self.randomID()) // id_0x24
     w.u32(0)
-    w.u16(0)           // hashing scheme
+    w.u16(0) // hashing scheme
     w.pad(to: MHBD.language)
     w.tag("en")
     w.u64(Self.randomID()) // library persistent id
@@ -333,9 +336,11 @@ public final class ITunesDB {
     // Same sections and order as libgpod: tracks, podcast playlists,
     // playlists, albums, artists, two empty track lists (6, 10) and the
     // empty special playlists (5).
-    for (type, list) in [(MHSD.tracks, "mhlt"), (MHSD.podcasts, "mhlp"), (MHSD.playlists, "mhlp"), (MHSD.albums, "mhla"),
-                         (MHSD.artists, "mhli"), (MHSD.emptyTracks6, "mhlt"), (MHSD.emptyTracks10, "mhlt"),
-                         (MHSD.smartPlaylists, "mhlp")] {
+    for (type, list) in [
+      (MHSD.tracks, "mhlt"), (MHSD.podcasts, "mhlp"), (MHSD.playlists, "mhlp"), (MHSD.albums, "mhla"),
+      (MHSD.artists, "mhli"), (MHSD.emptyTracks6, "mhlt"), (MHSD.emptyTracks10, "mhlt"),
+      (MHSD.smartPlaylists, "mhlp"),
+    ] {
       root.children.append(Self.mhsd(type, Self.list(list)))
     }
     root.set32(MHBD.sectionCount, UInt32(root.children.count))
@@ -360,8 +365,9 @@ public final class ITunesDB {
   public var hashingScheme: UInt16 { root.u16(MHBD.hashingScheme) }
   /// Any hash72/hashAB bytes: written by a model whose checksum we can't make.
   public var hasNewerChecksum: Bool {
-    root.header.count >= MHBD.hashABEnd && (root.header[MHBD.hash72..<MHBD.hash72End].contains { $0 != 0 }
-      || root.header[MHBD.hashAB..<MHBD.hashABEnd].contains { $0 != 0 })
+    root.header.count >= MHBD.hashABEnd
+      && (root.header[MHBD.hash72..<MHBD.hash72End].contains { $0 != 0 }
+        || root.header[MHBD.hashAB..<MHBD.hashABEnd].contains { $0 != 0 })
   }
 
   public var playlistNames: [String] {
@@ -457,8 +463,10 @@ public final class ITunesDB {
   /// re-added keeps its play count, rating and bookmark. Everything else is
   /// left as it was. The master playlist and its sort indexes, and the
   /// album and artist lists, are brought up to date.
-  public func replace(tracks newTracks: [ITunesTrack], removing remove: Set<UInt64>,
-                      playlists newPlaylists: [ITunesPlaylist], removingPlaylists removePlaylists: Set<UInt64>) {
+  public func replace(
+    tracks newTracks: [ITunesTrack], removing remove: Set<UInt64>,
+    playlists newPlaylists: [ITunesPlaylist], removingPlaylists removePlaylists: Set<UInt64>
+  ) {
     guard let list = trackList else { return }
     upgradeLayout()
     let id0x24 = root.u64(MHBD.id0x24)
@@ -683,53 +691,53 @@ public final class ITunesDB {
     var w = ByteWriter()
     w.tag("mhit"); w.u32(MHIT.header); w.u32(0); w.u32(0)
     w.u32(id)
-    w.u32(1)                                    // visible
+    w.u32(1) // visible
     w.u32(MHIT.fileTypeMP3)
-    w.u8(0); w.u8(1)                            // type1, type2 (MP3)
-    w.u8(0)                                     // compilation
+    w.u8(0); w.u8(1) // type1, type2 (MP3)
+    w.u8(0) // compilation
     w.u8(previous?.u8(MHIT.rating) ?? 0) // rating
-    w.u32(added)                                // modified
+    w.u32(added) // modified
     w.u32(UInt32(clamping: t.size))
     w.u32(UInt32(clamping: t.durationMS))
     w.u32(UInt32(clamping: t.trackNumber))
     w.u32(UInt32(clamping: t.trackCount))
-    w.u32(0)                                    // year
+    w.u32(0) // year
     w.u32(UInt32(clamping: t.bitrate))
-    w.u32(UInt32(clamping: t.sampleRate) << 16)    // 16.16 fixed point
-    w.u32(0); w.u32(0); w.u32(0); w.u32(0)      // volume, start, stop, soundcheck
+    w.u32(UInt32(clamping: t.sampleRate) << 16) // 16.16 fixed point
+    w.u32(0); w.u32(0); w.u32(0); w.u32(0) // volume, start, stop, soundcheck
     w.u32(previous?.playCount ?? 0) // play count
     w.u32(previous?.u32(MHIT.playCount2) ?? 0) // play count 2
     w.u32(previous?.u32(MHIT.lastPlayed) ?? 0) // last played
-    w.u32(1); w.u32(1)                          // disc 1 of 1
-    w.u32(0)                                    // drm user id
+    w.u32(1); w.u32(1) // disc 1 of 1
+    w.u32(0) // drm user id
     w.u32(previous?.u32(MHIT.added) ?? added) // added
     w.u32(previous?.u32(MHIT.bookmark) ?? 0) // bookmark
     w.u64(t.dbid)
-    w.u8(0)                                     // checked
-    w.u8(0)                                     // app rating
-    w.u16(0)                                    // BPM
-    w.u16(0)                                    // artwork count
+    w.u8(0) // checked
+    w.u8(0) // app rating
+    w.u16(0) // BPM
+    w.u16(0) // artwork count
     w.u16(MHIT.unknown126MP3)
-    w.u32(0)                                    // artwork size
+    w.u32(0) // artwork size
     w.u32(0)
     w.f32(Float(t.sampleRate))
-    w.u32(0)                                    // released
+    w.u32(0) // released
     w.u16(MHIT.unknown144MP3)
-    w.u16(0)                                    // explicit
+    w.u16(0) // explicit
     w.u32(0); w.u32(0)
     w.u32(previous?.u32(MHIT.skipCount) ?? 0) // skip count
     w.u32(previous?.u32(MHIT.lastSkipped) ?? 0) // last skipped
     w.u8(MHIT.artworkNo)
-    w.u8(0)                                     // skip when shuffling
-    w.u8(1)                                     // remember playback position (stories)
+    w.u8(0) // skip when shuffling
+    w.u8(1) // remember playback position (stories)
     w.u8(0)
-    w.u64(t.dbid)                               // dbid2
-    w.u8(0); w.u8(0)                            // lyrics, movie
-    w.u8(1)                                     // mark unplayed: no bullet
+    w.u64(t.dbid) // dbid2
+    w.u8(0); w.u8(0) // lyrics, movie
+    w.u8(1) // mark unplayed: no bullet
     w.u8(0)
-    w.u32(0); w.u32(0)                          // unk180, pregap
+    w.u32(0); w.u32(0) // unk180, pregap
     w.u64(UInt64(Double(t.durationMS) / Double(Units.millisecondsPerSecond) * Double(t.sampleRate))) // sample count
-    w.u32(0); w.u32(0); w.u32(0)                // unk196, postgap, unk204
+    w.u32(0); w.u32(0); w.u32(0) // unk196, postgap, unk204
     w.u32(MHIT.mediaTypeAudio)
     // Season, episode, gapless flags; the album, artist, composer and image
     // ids are set later.
@@ -758,25 +766,26 @@ public final class ITunesDB {
   static func playlist(name: String, id: UInt64, master: Bool, mhips: [Atom]) -> Atom {
     var w = ByteWriter()
     w.tag("mhyp"); w.u32(MHYP.header); w.u32(0)
-    w.u32(2)                         // mhods
+    w.u32(2) // mhods
     w.u32(UInt32(mhips.count))
     w.u8(master ? 1 : 0); w.u8(0); w.u8(0); w.u8(0)
     w.u32(macTime())
     w.u64(id)
     w.u32(0)
-    w.u16(1)                         // string mhod count
-    w.u16(0)                         // podcast flag
+    w.u16(1) // string mhod count
+    w.u16(0) // podcast flag
     w.u32(MHYP.sortManual)
     w.pad(to: MHYP.header)
-    return Atom(tag: "mhyp", header: w.bytes,
-                children: [MHOD.string(MHOD.title, name), MHOD.playlistPrefs()] + mhips)
+    return Atom(
+      tag: "mhyp", header: w.bytes,
+      children: [MHOD.string(MHOD.title, name), MHOD.playlistPrefs()] + mhips)
   }
 
   /// mk_mhip with its position mhod inside (iTunes 4.9+ layout).
   static func item(trackID: UInt32, position: Int, time: UInt32) -> Atom {
     var w = ByteWriter()
     w.tag("mhip"); w.u32(MHIP.header); w.u32(0)
-    w.u32(1)          // children
+    w.u32(1) // children
     w.u32(0); w.u32(0) // podcast group flag, group id
     w.u32(trackID)
     w.u32(time)

@@ -71,10 +71,12 @@ public final class Sync {
   /// failure), before reconnecting and reporting to Merlin.
   /// onProgress: called from the sync thread as things move on (often: once
   /// per chunk sent).
-  public init(backend: SyncBackend, cacheDir: URL, wifi: SyncWifi, speaker: SpeakerOptions, out: SyncOutput,
-              isolation: TrafficFilter? = nil, content: SpeakerPlanContent? = nil, checkAll: Bool = false,
-              onTransferEnd: ((Report) -> Void)? = nil, onProgress: (@Sendable (SyncProgress) -> Void)? = nil,
-              timing: Timing = Timing()) {
+  public init(
+    backend: SyncBackend, cacheDir: URL, wifi: SyncWifi, speaker: SpeakerOptions, out: SyncOutput,
+    isolation: TrafficFilter? = nil, content: SpeakerPlanContent? = nil, checkAll: Bool = false,
+    onTransferEnd: ((Report) -> Void)? = nil, onProgress: (@Sendable (SyncProgress) -> Void)? = nil,
+    timing: Timing = Timing()
+  ) {
     self.backend = backend
     self.cacheDir = cacheDir
     self.wifi = wifi
@@ -214,7 +216,7 @@ public final class Sync {
           say("  downloading \(f.str("type") ?? "") \(filename) (\(f.str("title") ?? ""))")
           do {
             try backend.download(url, to: dest, cancel: cancel)
-          } catch where !(error is CancellationError) && f.str("fallbackPath") != nil {
+          } catch  where !(error is CancellationError) && f.str("fallbackPath") != nil {
             // An optional image (e.g. a section's official cover): use ours.
             say("  warning: could not download \(filename) (\(error.userMessage)); using a generated cover")
             var out = f
@@ -344,9 +346,12 @@ public final class Sync {
         refusal = try applyPlaylist()
       }
       if let refusal {
-        let code = refusal.contains("IMAGE_NOT_FOUND") ? "601_FAILED_ON_SDK_PLAYLIST_UPDATE_IMAGE_NOT_FOUND"
-          : refusal.contains("MUSIC_NOT_FOUND") ? "602_FAILED_ON_SDK_PLAYLIST_UPDATE_AUDIO_NOT_FOUND"
-          : "503_FAILED_ON_SDK_PLAYLIST_UPDATE"
+        let code =
+          refusal.contains("IMAGE_NOT_FOUND")
+          ? "601_FAILED_ON_SDK_PLAYLIST_UPDATE_IMAGE_NOT_FOUND"
+          : refusal.contains("MUSIC_NOT_FOUND")
+            ? "602_FAILED_ON_SDK_PLAYLIST_UPDATE_AUDIO_NOT_FOUND"
+            : "503_FAILED_ON_SDK_PLAYLIST_UPDATE"
         throw SyncFailure(code, "updatePlaylist: \(refusal)")
       }
       log("Update playlist on speaker succeed")
@@ -399,7 +404,9 @@ public final class Sync {
 
   private func noteLinkProblem(_ what: String, _ error: SpeakerError, _ attempt: Int) {
     if connectedOnce {
-      say("  speaker didn't respond during \(what) (\(error.message)); reconnecting in \(Self.fmt(retryPause(attempt)))s (retry \(attempt)/\(Self.linkRetries))...")
+      say(
+        "  speaker didn't respond during \(what) (\(error.message)); reconnecting in \(Self.fmt(retryPause(attempt)))s (retry \(attempt)/\(Self.linkRetries))..."
+      )
       if let ssid = speakerSSID, attempt == 1 { say("  (if this Mac left the speaker's Wi-Fi, rejoin \(ssid))") }
     } else {
       say("  speaker not reachable yet (\(error.message)); retrying (\(attempt)/\(Self.linkRetries))...")
@@ -523,8 +530,9 @@ public final class Sync {
     let free = Int(info.availableSpace), card = Int(info.totalSize)
     func fmt(_ n: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file) }
     if total > card {
-      throw SyncFailure("502_FAILED_ON_SDK_UPLOAD_FILE",
-                        "the selection (\(fmt(total))) is larger than the speaker's whole card (\(fmt(card))): uncheck some folders")
+      throw SyncFailure(
+        "502_FAILED_ON_SDK_UPLOAD_FILE",
+        "the selection (\(fmt(total))) is larger than the speaker's whole card (\(fmt(card))): uncheck some folders")
     }
     let unknown = files.filter { !known.contains(Self.remoteName($0)) }
     guard !unknown.isEmpty else {
@@ -562,9 +570,10 @@ public final class Sync {
       update { $0[.check].filesDone += 1 }
     }
     if needed > free {
-      throw SyncFailure("502_FAILED_ON_SDK_UPLOAD_FILE",
-                        "not enough space on the speaker: \(fmt(needed)) to upload, \(fmt(free)) free (\(fmt(card)) card). "
-                          + "What it no longer needs is only removed after the transfer: uncheck some folders")
+      throw SyncFailure(
+        "502_FAILED_ON_SDK_UPLOAD_FILE",
+        "not enough space on the speaker: \(fmt(needed)) to upload, \(fmt(free)) free (\(fmt(card)) card). "
+          + "What it no longer needs is only removed after the transfer: uncheck some folders")
     }
     log("Space check: \(needed) B to upload, \(free) B free")
     say("  \(present.count) of \(unknown.count) already there")
@@ -577,8 +586,9 @@ public final class Sync {
   private func estimateUploads() {
     update {
       for step in [SyncStep.artwork, .audio] where $0[step].status != .done {
-        $0[step].secondsLeft = estimator.secondsLeft(files: $0[step].filesTotal - $0[step].filesDone,
-                                                     bytes: $0[step].bytesTotal - $0[step].bytesDone)
+        $0[step].secondsLeft = estimator.secondsLeft(
+          files: $0[step].filesTotal - $0[step].filesDone,
+          bytes: $0[step].bytesTotal - $0[step].bytesDone)
       }
     }
   }
@@ -701,8 +711,9 @@ public final class Sync {
 
   private func resendPendingReport() {
     guard let data = try? Data(contentsOf: pendingReportURL),
-          let pending = try? JSON.parse(data) as? JSONObject,
-          let id = pending.id("id") else { return }
+      let pending = try? JSON.parse(data) as? JSONObject,
+      let id = pending.id("id")
+    else { return }
     if (try? backend.reportSynchro(id: id, body: pending.obj("body") ?? [:])) != nil {
       try? FileManager.default.removeItem(at: pendingReportURL)
     }

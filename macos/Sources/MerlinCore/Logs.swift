@@ -154,9 +154,10 @@ public enum Redact {
   }
 
   static func replace(_ re: NSRegularExpression, in s: String, with template: String) -> String {
-    re.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s),
-                                withTemplate: NSRegularExpression.escapedTemplate(for: template)
-                                  .replacingOccurrences(of: "\\$1", with: "$1"))
+    re.stringByReplacingMatches(
+      in: s, range: NSRange(s.startIndex..., in: s),
+      withTemplate: NSRegularExpression.escapedTemplate(for: template)
+        .replacingOccurrences(of: "\\$1", with: "$1"))
   }
 
   public static func url(_ raw: String) -> String {
@@ -264,8 +265,9 @@ public final class HttpLog: Sendable {
 
   static func textual(_ contentType: String?, _ head: Data) -> Bool {
     if let type = contentType {
-      return type.range(of: "^(text/|application/(json|xml|problem|x-www-form-urlencoded|javascript))|\\+json|\\+xml",
-                        options: [.regularExpression, .caseInsensitive]) != nil
+      return type.range(
+        of: "^(text/|application/(json|xml|problem|x-www-form-urlencoded|javascript))|\\+json|\\+xml",
+        options: [.regularExpression, .caseInsensitive]) != nil
     }
     guard let sample = String(data: head.prefix(sniffLength), encoding: .utf8) else { return false }
     return !sample.contains("\0")

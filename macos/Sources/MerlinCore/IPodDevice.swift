@@ -55,35 +55,35 @@ public enum IPodGeneration: String, CaseIterable, Sendable {
   }()
 
   private static let table =
-    "8513:5:first 8541:5:first 8697:5:first 8709:10:first 8737:10:second 8740:10:second 8738:20:second " +
-    "8741:20:second 8976:10:third 8946:15:third 9460:15:third 9244:20:third 8948:30:third 9245:40:third " +
-    "9282:20:fourth 9787:25:fourth 9268:40:fourth 9160:4:mini1 9436:4:mini1 9435:4:mini1 9434:4:mini1 " +
-    "9437:4:mini1 9800:4:mini2 9802:4:mini2 9804:4:mini2 9806:4:mini2 9801:6:mini2 9803:6:mini2 9805:6:mini2 " +
-    "9807:6:mini2 A079:20:photo A127:20:photo 9829:30:photo 9585:40:photo 9830:60:photo 9586:60:photo " +
-    "9724:0.5:shuffle1 9725:1:shuffle1 A546:1:shuffle2 A947:1:shuffle2 A949:1:shuffle2 A951:1:shuffle2 " +
-    "A953:1:shuffle2 C167:1:shuffle2 B225:1:shuffle2 B233:1:shuffle2 B231:1:shuffle2 B227:1:shuffle2 " +
-    "B228:1:shuffle2 B229:1:shuffle2 B518:2:shuffle2 B520:2:shuffle2 B522:2:shuffle2 B524:2:shuffle2 " +
-    "B526:2:shuffle2 C306:2:shuffle3 C323:2:shuffle3 C381:2:shuffle3 C384:2:shuffle3 C387:2:shuffle3 " +
-    "B867:4:shuffle3 C164:4:shuffle3 C303:4:shuffle3 C307:4:shuffle3 C328:4:shuffle3 C331:4:shuffle3 " +
-    "C584:2:shuffle4 C585:2:shuffle4 C749:2:shuffle4 C750:2:shuffle4 C751:2:shuffle4 A350:1:nano1 A352:1:nano1 " +
-    "A004:2:nano1 A099:2:nano1 A005:4:nano1 A107:4:nano1 A002:30:video1 A146:30:video1 A003:60:video1 " +
-    "A147:60:video1 A452:30:video1 A444:30:video2 A446:30:video2 A664:30:video2 A448:80:video2 A450:80:video2 " +
-    "A477:2:nano2 A426:4:nano2 A428:4:nano2 A487:4:nano2 A489:4:nano2 A725:4:nano2 A726:8:nano2 A497:8:nano2 " +
-    "E436:40:fourth S492:30:photo B029:80:classic1 B147:80:classic1 B145:160:classic1 B150:160:classic1 " +
-    "B562:120:classic2 B565:120:classic2 C293:160:classic3 C297:160:classic3 A978:4:nano3 A980:8:nano3 " +
-    "B261:8:nano3 B249:8:nano3 B253:8:nano3 B257:8:nano3 B480:4:nano4 B651:4:nano4 B654:4:nano4 B657:4:nano4 " +
-    "B660:4:nano4 B663:4:nano4 B666:4:nano4 B598:8:nano4 B732:8:nano4 B735:8:nano4 B739:8:nano4 B742:8:nano4 " +
-    "B745:8:nano4 B748:8:nano4 B751:8:nano4 B754:8:nano4 B903:16:nano4 B905:16:nano4 B907:16:nano4 " +
-    "B909:16:nano4 B911:16:nano4 B913:16:nano4 B915:16:nano4 B917:16:nano4 B918:16:nano4 C027:8:nano5 " +
-    "C031:8:nano5 C034:8:nano5 C037:8:nano5 C040:8:nano5 C043:8:nano5 C046:8:nano5 C049:8:nano5 C050:8:nano5 " +
-    "C060:16:nano5 C062:16:nano5 C064:16:nano5 C066:16:nano5 C068:16:nano5 C070:16:nano5 C072:16:nano5 " +
-    "C074:16:nano5 C075:16:nano5 C525:8:nano6 C688:8:nano6 C689:8:nano6 C690:8:nano6 C691:8:nano6 C692:8:nano6 " +
-    "C693:8:nano6 C526:16:nano6 C694:16:nano6 C695:16:nano6 C696:16:nano6 C697:16:nano6 C698:16:nano6 " +
-    "C699:16:nano6 A623:8:touch1 A627:16:touch1 B376:32:touch1 B528:8:touch2 B531:16:touch2 B533:32:touch2 " +
-    "C086:8:touch2 C008:32:touch3 C011:64:touch3 C540:8:touch4 C544:32:touch4 C547:64:touch4 A501:4:iphone1 " +
-    "A712:8:iphone1 B384:16:iphone1 B046:8:iphone2 B500:16:iphone2 B048:16:iphone2 B496:16:iphone2 " +
-    "C131:16:iphone3 C133:32:iphone3 C134:32:iphone3 C603:16:iphone4 C605:32:iphone4 B292:16:ipad1 " +
-    "B293:32:ipad1 B294:64:ipad1 C349:16:ipad1 C496:32:ipad1 C497:64:ipad1 "
+    "8513:5:first 8541:5:first 8697:5:first 8709:10:first 8737:10:second 8740:10:second 8738:20:second "
+    + "8741:20:second 8976:10:third 8946:15:third 9460:15:third 9244:20:third 8948:30:third 9245:40:third "
+    + "9282:20:fourth 9787:25:fourth 9268:40:fourth 9160:4:mini1 9436:4:mini1 9435:4:mini1 9434:4:mini1 "
+    + "9437:4:mini1 9800:4:mini2 9802:4:mini2 9804:4:mini2 9806:4:mini2 9801:6:mini2 9803:6:mini2 9805:6:mini2 "
+    + "9807:6:mini2 A079:20:photo A127:20:photo 9829:30:photo 9585:40:photo 9830:60:photo 9586:60:photo "
+    + "9724:0.5:shuffle1 9725:1:shuffle1 A546:1:shuffle2 A947:1:shuffle2 A949:1:shuffle2 A951:1:shuffle2 "
+    + "A953:1:shuffle2 C167:1:shuffle2 B225:1:shuffle2 B233:1:shuffle2 B231:1:shuffle2 B227:1:shuffle2 "
+    + "B228:1:shuffle2 B229:1:shuffle2 B518:2:shuffle2 B520:2:shuffle2 B522:2:shuffle2 B524:2:shuffle2 "
+    + "B526:2:shuffle2 C306:2:shuffle3 C323:2:shuffle3 C381:2:shuffle3 C384:2:shuffle3 C387:2:shuffle3 "
+    + "B867:4:shuffle3 C164:4:shuffle3 C303:4:shuffle3 C307:4:shuffle3 C328:4:shuffle3 C331:4:shuffle3 "
+    + "C584:2:shuffle4 C585:2:shuffle4 C749:2:shuffle4 C750:2:shuffle4 C751:2:shuffle4 A350:1:nano1 A352:1:nano1 "
+    + "A004:2:nano1 A099:2:nano1 A005:4:nano1 A107:4:nano1 A002:30:video1 A146:30:video1 A003:60:video1 "
+    + "A147:60:video1 A452:30:video1 A444:30:video2 A446:30:video2 A664:30:video2 A448:80:video2 A450:80:video2 "
+    + "A477:2:nano2 A426:4:nano2 A428:4:nano2 A487:4:nano2 A489:4:nano2 A725:4:nano2 A726:8:nano2 A497:8:nano2 "
+    + "E436:40:fourth S492:30:photo B029:80:classic1 B147:80:classic1 B145:160:classic1 B150:160:classic1 "
+    + "B562:120:classic2 B565:120:classic2 C293:160:classic3 C297:160:classic3 A978:4:nano3 A980:8:nano3 "
+    + "B261:8:nano3 B249:8:nano3 B253:8:nano3 B257:8:nano3 B480:4:nano4 B651:4:nano4 B654:4:nano4 B657:4:nano4 "
+    + "B660:4:nano4 B663:4:nano4 B666:4:nano4 B598:8:nano4 B732:8:nano4 B735:8:nano4 B739:8:nano4 B742:8:nano4 "
+    + "B745:8:nano4 B748:8:nano4 B751:8:nano4 B754:8:nano4 B903:16:nano4 B905:16:nano4 B907:16:nano4 "
+    + "B909:16:nano4 B911:16:nano4 B913:16:nano4 B915:16:nano4 B917:16:nano4 B918:16:nano4 C027:8:nano5 "
+    + "C031:8:nano5 C034:8:nano5 C037:8:nano5 C040:8:nano5 C043:8:nano5 C046:8:nano5 C049:8:nano5 C050:8:nano5 "
+    + "C060:16:nano5 C062:16:nano5 C064:16:nano5 C066:16:nano5 C068:16:nano5 C070:16:nano5 C072:16:nano5 "
+    + "C074:16:nano5 C075:16:nano5 C525:8:nano6 C688:8:nano6 C689:8:nano6 C690:8:nano6 C691:8:nano6 C692:8:nano6 "
+    + "C693:8:nano6 C526:16:nano6 C694:16:nano6 C695:16:nano6 C696:16:nano6 C697:16:nano6 C698:16:nano6 "
+    + "C699:16:nano6 A623:8:touch1 A627:16:touch1 B376:32:touch1 B528:8:touch2 B531:16:touch2 B533:32:touch2 "
+    + "C086:8:touch2 C008:32:touch3 C011:64:touch3 C540:8:touch4 C544:32:touch4 C547:64:touch4 A501:4:iphone1 "
+    + "A712:8:iphone1 B384:16:iphone1 B046:8:iphone2 B500:16:iphone2 B048:16:iphone2 B496:16:iphone2 "
+    + "C131:16:iphone3 C133:32:iphone3 C134:32:iphone3 C603:16:iphone4 C605:32:iphone4 B292:16:ipad1 "
+    + "B293:32:ipad1 B294:64:ipad1 C349:16:ipad1 C496:32:ipad1 C497:64:ipad1 "
 }
 
 public enum IPodChecksum: Sendable { case none, hash58, unsupported }
@@ -157,7 +157,8 @@ public struct IPodDevice: Identifiable, Hashable, Sendable {
     capacityGB = known?.0
     dbVersion = extended?["DBVersion"] as? Int
     extendedArtwork = (extended?["AlbumArt"] as? [[String: Any]]).map(ArtworkFormat.fromSysInfoExtended).flatMap { $0.isEmpty ? nil : $0 }
-    firewireGUID = (extended?["FireWireGUID"] as? String) ?? sysInfo["FirewireGuid"]
+    firewireGUID =
+      (extended?["FireWireGUID"] as? String) ?? sysInfo["FirewireGuid"]
       ?? Self.usbSerialNumber(volume: mountPoint)
   }
 
@@ -227,7 +228,8 @@ public struct IPodDevice: Identifiable, Hashable, Sendable {
   public func problem(existing db: ITunesDB?) -> String? {
     // The model decides; an iTunesSD file is only a clue when the model is
     // unknown (other tools leave one on iPods with a screen too).
-    let looksLikeShuffle = generation.map(\.isShuffle)
+    let looksLikeShuffle =
+      generation.map(\.isShuffle)
       ?? FileManager.default.fileExists(atPath: itunesDir.appendingPathComponent("iTunesSD").path)
     if looksLikeShuffle {
       return "An iPod shuffle has no screen and its own database format; Merlin can't fill it."

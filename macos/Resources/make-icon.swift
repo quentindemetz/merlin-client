@@ -9,8 +9,9 @@ let svg = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingP
 guard let icon = NSImage(contentsOf: svg) else { fatalError("can't read \(svg.path)") }
 
 func render(_ px: Int) -> Data {
-  let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4,
-                             hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+  let rep = NSBitmapImageRep(
+    bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4,
+    hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
   NSGraphicsContext.saveGraphicsState()
   NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
   NSGraphicsContext.current?.imageInterpolation = .high

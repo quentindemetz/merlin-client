@@ -102,9 +102,10 @@ final class AppModel {
     let log = HttpLog(dir: config.logDir)
     // $MERLIN_API_BASE / $MERLIN_TOKEN_URL point the app at another server (e.g. a local mock).
     let env = ProcessInfo.processInfo.environment
-    backend = Backend(tokenStore: config.tokenStore, settingID: config.settingID, httpLog: log,
-                      apiBase: env["MERLIN_API_BASE"].flatMap(URL.init(string:)) ?? Backend.apiBase,
-                      tokenURL: env["MERLIN_TOKEN_URL"].flatMap(URL.init(string:)) ?? Backend.tokenURL)
+    backend = Backend(
+      tokenStore: config.tokenStore, settingID: config.settingID, httpLog: log,
+      apiBase: env["MERLIN_API_BASE"].flatMap(URL.init(string:)) ?? Backend.apiBase,
+      tokenURL: env["MERLIN_TOKEN_URL"].flatMap(URL.init(string:)) ?? Backend.tokenURL)
     speakerLog = SpeakerLog(dir: config.logDir)
     loggedIn = backend.isLoggedIn
     settingID = config.settingID
@@ -120,9 +121,10 @@ final class AppModel {
     snapshotIPods(ipods)
     let center = NSWorkspace.shared.notificationCenter
     for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
-      mountObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-        MainActor.assumeIsolated { self?.refreshIPods() }
-      })
+      mountObservers.append(
+        center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+          MainActor.assumeIsolated { self?.refreshIPods() }
+        })
     }
   }
 

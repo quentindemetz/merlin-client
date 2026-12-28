@@ -38,9 +38,11 @@ public struct DeviceAudio: Sendable {
 
   /// onConverted: how many conversions are over, out of how many, and the
   /// title of the last one. Called from several threads, one at a time.
-  public func files(for tracks: [MediaLibrary.Track], device: Device, cancel: CancelToken? = nil,
-                    onConverted: (@Sendable (Int, Int, String) -> Void)? = nil,
-                    say: @escaping @Sendable (String) -> Void = { _ in }) throws -> Result {
+  public func files(
+    for tracks: [MediaLibrary.Track], device: Device, cancel: CancelToken? = nil,
+    onConverted: (@Sendable (Int, Int, String) -> Void)? = nil,
+    say: @escaping @Sendable (String) -> Void = { _ in }
+  ) throws -> Result {
     var result = Result()
     var todo: [MediaLibrary.Track] = []
     for t in tracks {
@@ -121,8 +123,9 @@ public struct DeviceAudio: Sendable {
 
   static func fresh(_ copy: URL, than original: URL) -> Bool {
     guard let c = try? FileManager.default.attributesOfItem(atPath: copy.path),
-          (c[.size] as? Int ?? 0) > 0, let cm = c[.modificationDate] as? Date,
-          let om = (try? FileManager.default.attributesOfItem(atPath: original.path))?[.modificationDate] as? Date else { return false }
+      (c[.size] as? Int ?? 0) > 0, let cm = c[.modificationDate] as? Date,
+      let om = (try? FileManager.default.attributesOfItem(atPath: original.path))?[.modificationDate] as? Date
+    else { return false }
     return cm >= om
   }
 }

@@ -137,7 +137,9 @@ final class FakeSpeaker: Sendable {
     let p = frame.payload
     switch frame.cmd {
     case Cmd.ping:
-      let n = state.withLock { $0.pings += 1; return $0.pings }
+      let n = state.withLock {
+        $0.pings += 1; return $0.pings
+      }
       if !self.silentPings.contains(n) { reply(sock, frame.cmd, []) }
     case Cmd.endSynchronization, Cmd.reset: reply(sock, frame.cmd, [])
     case Cmd.availableSpace: reply(sock, frame.cmd, le32(self.availableSpace))
@@ -158,7 +160,9 @@ final class FakeSpeaker: Sendable {
       reply(sock, frame.cmd, [0])
     case Cmd.updatePlaylist:
       let name = String(decoding: p, as: UTF8.self)
-      let exists = state.withLock { $0.playlistUpdates.append(name); return $0.files[name] != nil }
+      let exists = state.withLock {
+        $0.playlistUpdates.append(name); return $0.files[name] != nil
+      }
       let complete = state.withLock { state in state.required.allSatisfy { state.files[$0] != nil } }
       reply(sock, frame.cmd, [!exists ? 3 : complete ? 0 : 18]) // MUSIC_NOT_FOUND
     case Cmd.searchFile:
@@ -174,7 +178,9 @@ final class FakeSpeaker: Sendable {
       let name = String(decoding: p[1..<1 + n], as: UTF8.self)
       let size = Int(u32le(p, 1 + n))
       let sha = Array(p[(5 + n)...])
-      let header = state.withLock { $0.uploadHeaders += 1; return $0.uploadHeaders }
+      let header = state.withLock {
+        $0.uploadHeaders += 1; return $0.uploadHeaders
+      }
       if self.silentUploads.contains(header) { // never answer
         state.withLock { $0.resetsPending = $0.resetAfterDrop }
         return nil

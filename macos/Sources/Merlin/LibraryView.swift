@@ -72,9 +72,11 @@ struct LibraryView: View {
           }
           .frame(minWidth: Layout.Width.listMin, idealWidth: Layout.Width.listIdeal, maxWidth: Layout.Width.listMax)
           if let folder {
-            TrackTable(library: library, folder: folder, folders: folders, found: foundTracks?[folder.id], selection: $selectedTracks,
-                       rename: { startRename(.track($0)) }, delete: { deletingTracks = $0 })
-              .frame(minWidth: Layout.Width.contentMin)
+            TrackTable(
+              library: library, folder: folder, folders: folders, found: foundTracks?[folder.id], selection: $selectedTracks,
+              rename: { startRename(.track($0)) }, delete: { deletingTracks = $0 }
+            )
+            .frame(minWidth: Layout.Width.contentMin)
           } else {
             ContentUnavailableView.search(text: query)
               .frame(minWidth: Layout.Width.contentMin, maxWidth: .infinity, maxHeight: .infinity)
@@ -93,7 +95,9 @@ struct LibraryView: View {
     .dropDestination(for: URL.self) { urls, _ in
       choose(urls)
       return true
-    } isTargeted: { dropTargeted = $0 }
+    } isTargeted: {
+      dropTargeted = $0
+    }
     .fileImporter(isPresented: $importing, allowedContentTypes: [.audio, .folder], allowsMultipleSelection: true) { result in
       if case .success(let urls) = result { choose(urls) }
     }
@@ -130,14 +134,18 @@ struct LibraryView: View {
     } message: {
       Text("On the speaker, folders whose section it doesn't have go to its first section.")
     }
-    .confirmationDialog("Delete \(deletingFolder?.title ?? "")?", isPresented: Binding(get: { deletingFolder != nil }, set: { if !$0 { deletingFolder = nil } })) {
+    .confirmationDialog(
+      "Delete \(deletingFolder?.title ?? "")?", isPresented: Binding(get: { deletingFolder != nil }, set: { if !$0 { deletingFolder = nil } })
+    ) {
       Button("Delete Folder and Its Files", role: .destructive) {
         if let f = deletingFolder { app.edit("Delete") { try $0.removeFolder(f.id) } }
       }
     } message: {
       Text("Its \(deletingFolder.flatMap { stats[$0.id]?.tracks } ?? 0) track(s) are deleted from the library folder. Devices drop them at their next sync.")
     }
-    .confirmationDialog("Delete \(deletingTracks?.count ?? 0) track(s)?", isPresented: Binding(get: { deletingTracks != nil }, set: { if !$0 { deletingTracks = nil } })) {
+    .confirmationDialog(
+      "Delete \(deletingTracks?.count ?? 0) track(s)?", isPresented: Binding(get: { deletingTracks != nil }, set: { if !$0 { deletingTracks = nil } })
+    ) {
       Button("Delete", role: .destructive) {
         if let ids = deletingTracks {
           app.edit("Delete") { try $0.removeTracks(ids) }
@@ -149,10 +157,10 @@ struct LibraryView: View {
     }
     .toolbar {
       ToolbarItemGroup {
-        Button { importing = true } label: { Label("Import Files…", systemImage: "square.and.arrow.down") }
+        Button("Import Files…", systemImage: "square.and.arrow.down") { importing = true }
           .help("Import audio files or folders from this Mac")
-        Button { creatingFolder = true } label: { Label("New Folder…", systemImage: "folder.badge.plus") }
-        Button { app.section = .catalog } label: { Label("Merlin Catalog", systemImage: "books.vertical") }
+        Button("New Folder…", systemImage: "folder.badge.plus") { creatingFolder = true }
+        Button("Merlin Catalog", systemImage: "books.vertical") { app.section = .catalog }
           .help("Browse the Merlin catalog to download episodes")
       }
     }
@@ -171,11 +179,19 @@ struct LibraryView: View {
     }
   }
 
-  private func folderList(_ library: MediaLibrary, _ folders: [MediaLibrary.Folder],
-                          _ stats: [String: (tracks: Int, size: Int, duration: Int)],
-                          found: [String: Set<String>]?, selected: String?) -> some View {
+  private func folderList(
+    _ library: MediaLibrary, _ folders: [MediaLibrary.Folder],
+    _ stats: [String: (tracks: Int, size: Int, duration: Int)],
+    found: [String: Set<String>]?, selected: String?
+  ) -> some View {
     let sections = library.sections()
-    return List(selection: Binding(get: { selected }, set: { selectedFolder = $0; selectedTracks = [] })) {
+    return List(
+      selection: Binding(
+        get: { selected },
+        set: {
+          selectedFolder = $0; selectedTracks = []
+        })
+    ) {
       ForEach(folders) { f in
         FolderRow(library: library, folder: f, count: stats[f.id]?.tracks ?? 0, found: found?[f.id]?.count, version: app.libraryVersion)
           .tag(f.id)
@@ -212,11 +228,14 @@ struct LibraryView: View {
           }
       }
       // A search shows only some of the folders: no reordering then.
-      .onMove(perform: found != nil ? nil : { from, to in
-        var ids = folders.map(\.id)
-        ids.move(fromOffsets: from, toOffset: to)
-        app.edit("Reorder") { try $0.reorderFolders(ids) }
-      })
+      .onMove(
+        perform: found != nil
+          ? nil
+          : { from, to in
+            var ids = folders.map(\.id)
+            ids.move(fromOffsets: from, toOffset: to)
+            app.edit("Reorder") { try $0.reorderFolders(ids) }
+          })
     }
     .onDeleteCommand { if let f = folders.first(where: { $0.id == selected }) { deletingFolder = f } }
   }
@@ -276,7 +295,8 @@ struct FolderRow: View {
 
   var body: some View {
     HStack(spacing: Layout.Spacing.row) {
-      LocalCover(url: folder.cover.map(library.url), symbol: folder.source == .merlin ? "books.vertical" : "folder", size: Layout.Cover.folder, version: version)
+      LocalCover(
+        url: folder.cover.map(library.url), symbol: folder.source == .merlin ? "books.vertical" : "folder", size: Layout.Cover.folder, version: version)
       VStack(alignment: .leading, spacing: Layout.Spacing.line) {
         Text(folder.title).lineLimit(2)
         Text("\(folder.section) · \(partial)\(count) track\(count == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
@@ -312,17 +332,25 @@ struct TrackTable: View {
         VStack(alignment: .leading, spacing: Layout.Spacing.tight) {
           Text(folder.title).font(.title2.bold()).lineLimit(2)
           let total = tracks.reduce(0) { $0 + ($1.duration ?? 0) }
-          Text([folder.section, "\(tracks.count) track(s)", CatalogFormat.duration(total),
-                ByteCountFormatter.string(fromByteCount: Int64(tracks.reduce(0) { $0 + $1.size }), countStyle: .file)]
-            .compactMap { $0 }.joined(separator: " · "))
-            .foregroundStyle(.secondary)
+          Text(
+            [
+              folder.section, "\(tracks.count) track(s)", CatalogFormat.duration(total),
+              ByteCountFormatter.string(fromByteCount: Int64(tracks.reduce(0) { $0 + $1.size }), countStyle: .file),
+            ]
+            .compactMap { $0 }.joined(separator: " · ")
+          )
+          .foregroundStyle(.secondary)
           if folder.source == .merlin { Text("From the Merlin catalog").font(.caption).foregroundStyle(.secondary) }
         }
         Spacer()
-        Button { play(tracks, from: 0) } label: { Label("Play", systemImage: "play.fill") }
-          .controlSize(.large)
-          .disabled(tracks.isEmpty)
-          .help("Play this folder")
+        Button {
+          play(tracks, from: 0)
+        } label: {
+          Label("Play", systemImage: "play.fill")
+        }
+        .controlSize(.large)
+        .disabled(tracks.isEmpty)
+        .help("Play this folder")
       }
       .padding(Layout.Spacing.medium)
       Divider()
@@ -409,8 +437,10 @@ struct LibraryFooter: View {
     let _ = app.libraryVersion
     HStack(spacing: Layout.Spacing.small) {
       Image(systemName: "externaldrive").foregroundStyle(.secondary)
-      Text("\(library.trackCount) track(s), \(ByteCountFormatter.string(fromByteCount: Int64(library.totalSize), countStyle: .file)) in \(library.root.abbreviatingWithTildeInPath)")
-        .lineLimit(1).truncationMode(.middle)
+      Text(
+        "\(library.trackCount) track(s), \(ByteCountFormatter.string(fromByteCount: Int64(library.totalSize), countStyle: .file)) in \(library.root.abbreviatingWithTildeInPath)"
+      )
+      .lineLimit(1).truncationMode(.middle)
       Spacer()
       Button("Show in Finder") { app.revealLibrary() }.buttonStyle(.link)
       Button("Change…") { app.chooseLibraryFolder() }.buttonStyle(.link)
@@ -458,10 +488,13 @@ struct LocalCover: View {
 
   nonisolated static func thumbnail(_ url: URL, _ pixels: Int) -> NSImage? {
     guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-          let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceThumbnailMaxPixelSize: pixels,
-          ] as CFDictionary) else { return nil }
+      let cg = CGImageSourceCreateThumbnailAtIndex(
+        src, 0,
+        [
+          kCGImageSourceCreateThumbnailFromImageAlways: true,
+          kCGImageSourceThumbnailMaxPixelSize: pixels,
+        ] as CFDictionary)
+    else { return nil }
     return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
   }
 }
@@ -502,10 +535,12 @@ struct ImportSheet: View {
         Picker("Section", selection: $section) {
           ForEach(sections, id: \.self) { Text($0).tag($0) }
         }
-        Text(choice == .byAlbum
-          ? "Files without an album tag go to “\(MediaLibrary.fallbackFolder)”. New folders go into this section."
-          : "On the speaker, the folder goes into this section.")
-          .font(.caption).foregroundStyle(.secondary)
+        Text(
+          choice == .byAlbum
+            ? "Files without an album tag go to “\(MediaLibrary.fallbackFolder)”. New folders go into this section."
+            : "On the speaker, the folder goes into this section."
+        )
+        .font(.caption).foregroundStyle(.secondary)
       }
       Text("MP3s the speaker can play are copied as they are; other formats are converted to MP3 with ffmpeg.")
         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

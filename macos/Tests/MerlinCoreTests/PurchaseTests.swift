@@ -80,8 +80,10 @@ final class StubPurchases: PurchaseSource {
     let m = StubPurchases()
     m.catalog.collections["art"] = ["id": "art", "title": "Le feuilleton d'Artémis", "contents": [JSONObject]()]
     for id in (1...9).map({ "a\($0)" }) {
-      m.catalog.contents[id] = ["id": id, "title": "Épisode \(id)", "audio_url": "https://secure.bayard.io/\(id).mp3",
-                                "collection": ["id": "art", "title": "Le feuilleton d'Artémis"]]
+      m.catalog.contents[id] = [
+        "id": id, "title": "Épisode \(id)", "audio_url": "https://secure.bayard.io/\(id).mp3",
+        "collection": ["id": "art", "title": "Le feuilleton d'Artémis"],
+      ]
       m.catalog.files[StubPurchases.url(id)] = silentMP3(frames: 12)
     }
     return m
@@ -119,8 +121,9 @@ final class StubPurchases: PurchaseSource {
     m.marks["bleue"] = ["a1": .onDevice, "x9": .pendingAdd, "x1": .onDevice]
     let s = try PurchaseImporter(library: lib, source: m).fetch([item("a1")], on: speakers("bleue"))
     #expect(s.added == 1)
-    #expect(m.marks["bleue"] == ["a1": .onDevice, "x9": .pendingAdd, "x1": .onDevice],
-            "back on the speaker, and the episode that was waiting is still waiting, not marked as sent")
+    #expect(
+      m.marks["bleue"] == ["a1": .onDevice, "x9": .pendingAdd, "x1": .onDevice],
+      "back on the speaker, and the episode that was waiting is still waiting, not marked as sent")
     #expect(m.calls.filter { $0.hasPrefix("report") } == ["report SUCCESS", "report SUCCESS"])
     #expect(try #require(m.calls.firstIndex(of: "cancel bleue x9")) < (try #require(m.calls.firstIndex(of: "remove bleue a1"))))
     #expect(lib.merlinFolder(collection: "art").map { lib.tracks(in: $0.id).count } == 1)
@@ -193,12 +196,18 @@ final class StubPurchases: PurchaseSource {
 
 @Suite struct MagazinePurchasesTests {
   static let items: [JSONObject] = [
-    ["id": "BHIN0648", "numero": 648, "magazine": "Les Belles histoires", "contentList": [
-      ["id": "x0", "title": "Le Père Noël - n° 648"], ["id": "x1", "title": "Le Père Noël - n° 648"],
-    ]],
-    ["id": "MPRN0293", "numero": 293, "magazine": "Mes premiers J'aime Lire", "contentList": [
-      ["id": "a", "title": "Coiffures - n° 293"], ["id": "b", "title": "Abi - n° 293"],
-    ]],
+    [
+      "id": "BHIN0648", "numero": 648, "magazine": "Les Belles histoires",
+      "contentList": [
+        ["id": "x0", "title": "Le Père Noël - n° 648"], ["id": "x1", "title": "Le Père Noël - n° 648"],
+      ],
+    ],
+    [
+      "id": "MPRN0293", "numero": 293, "magazine": "Mes premiers J'aime Lire",
+      "contentList": [
+        ["id": "a", "title": "Coiffures - n° 293"], ["id": "b", "title": "Abi - n° 293"],
+      ],
+    ],
     ["id": "BHIN0647", "numero": 647, "magazine": "Les Belles histoires", "contentList": [["id": "y", "title": "Brigands - n° 647"]]],
   ]
 
@@ -211,7 +220,9 @@ final class StubPurchases: PurchaseSource {
 
   @Test func duplicatesAreLeftToPickAndOrderIsKept() {
     var asked: [[String]] = []
-    let e = MagazinePurchases.episodes(Self.items, magazine: "Les Belles histoires") { ids in asked.append(ids); return ids[1] }
+    let e = MagazinePurchases.episodes(Self.items, magazine: "Les Belles histoires") { ids in
+      asked.append(ids); return ids[1]
+    }
     #expect(e.map(\.id) == ["x1", "y"])
     #expect(e.map(\.number) == [648, 647])
     #expect(asked == [["x0", "x1"]], "pick is only asked about copies")

@@ -42,9 +42,11 @@ public struct IPodContent {
   /// converted: where MP3 copies of non-MP3 files are cached (nil: such
   /// files are left out).
   /// onConverted: see DeviceAudio.
-  public static func build(library: MediaLibrary, target: String, converted: URL? = nil, cancel: CancelToken? = nil,
-                           onConverted: (@Sendable (Int, Int, String) -> Void)? = nil,
-                           say: @escaping @Sendable (String) -> Void = { _ in }) throws -> IPodContent {
+  public static func build(
+    library: MediaLibrary, target: String, converted: URL? = nil, cancel: CancelToken? = nil,
+    onConverted: (@Sendable (Int, Int, String) -> Void)? = nil,
+    say: @escaping @Sendable (String) -> Void = { _ in }
+  ) throws -> IPodContent {
     var content = IPodContent()
     let synced = library.syncedFolders(target)
     var sendable = DeviceAudio.Result()
@@ -68,8 +70,9 @@ public struct IPodContent {
           content.missing.append(t.title)
           continue
         }
-        var item = Item(uuid: t.id, title: t.title, album: folder.title, artist: t.artist ?? folder.section,
-                        trackNumber: i + 1, trackCount: tracks.count, source: src)
+        var item = Item(
+          uuid: t.id, title: t.title, album: folder.title, artist: t.artist ?? folder.section,
+          trackNumber: i + 1, trackCount: tracks.count, source: src)
         item.albumArtist = albumArtist
         item.cover = t.cover.map(library.url).flatMap(nonEmpty) ?? folderCover
         content.items.append(item)
@@ -113,7 +116,8 @@ public struct AudioFacts: Equatable {
     var format = AudioStreamBasicDescription()
     size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
     AudioFileGetProperty(file, kAudioFilePropertyDataFormat, &size, &format)
-    return AudioFacts(durationMS: Int((duration * Double(Units.millisecondsPerSecond)).rounded()), bitrate: Int(bitrate) / bitsPerKilobit, sampleRate: Int(format.mSampleRate))
+    return AudioFacts(
+      durationMS: Int((duration * Double(Units.millisecondsPerSecond)).rounded()), bitrate: Int(bitrate) / bitsPerKilobit, sampleRate: Int(format.mSampleRate))
   }
 }
 
@@ -167,7 +171,7 @@ public final class IPodTransfer {
     struct Track { var dbid: UInt64; var path: String; var sourceSize: Int }
     var tracks: [String: Track] = [:]
     var playlists: [String: UInt64] = [:] // folder uuid -> playlist id
-    var artworkFiles: [String] = []       // Merlin's .ithmb files
+    var artworkFiles: [String] = [] // Merlin's .ithmb files
 
     init() {}
 
@@ -183,10 +187,12 @@ public final class IPodTransfer {
     }
 
     var json: JSONObject {
-      ["version": 1,
-       "tracks": tracks.mapValues { ["dbid": String($0.dbid, radix: Units.hexRadix), "path": $0.path, "source_size": $0.sourceSize] as JSONObject },
-       "playlists": playlists.mapValues { String($0, radix: Units.hexRadix) },
-       "artwork_files": artworkFiles]
+      [
+        "version": 1,
+        "tracks": tracks.mapValues { ["dbid": String($0.dbid, radix: Units.hexRadix), "path": $0.path, "source_size": $0.sourceSize] as JSONObject },
+        "playlists": playlists.mapValues { String($0, radix: Units.hexRadix) },
+        "artwork_files": artworkFiles,
+      ]
     }
   }
 
@@ -252,18 +258,21 @@ public final class IPodTransfer {
       progress.reset(IPodProgress())
       update { $0.begin(.prepare) }
       let started = monotonic()
-      let content = try IPodContent.build(library: library, target: IPodContent.target(device), converted: converted, cancel: cancel,
-                                          onConverted: progress.converting(in: .prepare, since: started),
-                                          say: { [out] in out.print($0 + "\n") })
+      let content = try IPodContent.build(
+        library: library, target: IPodContent.target(device), converted: converted, cancel: cancel,
+        onConverted: progress.converting(in: .prepare, since: started),
+        say: { [out] in out.print($0 + "\n") })
       say("\(content.items.count) track(s) in \(content.folders.count) folder(s) from your library")
       let tracks = counted(content.items.count, "track"), missing = content.missing
       if !missing.isEmpty {
-        say("warning: \(missing.count) track(s) can't be converted or have no file, skipped: "
-          + missing.prefix(Self.namesListed).joined(separator: ", ") + (missing.count > Self.namesListed ? "…" : ""))
+        say(
+          "warning: \(missing.count) track(s) can't be converted or have no file, skipped: "
+            + missing.prefix(Self.namesListed).joined(separator: ", ") + (missing.count > Self.namesListed ? "…" : ""))
       }
       update {
-        $0.complete(.prepare, missing.isEmpty ? tracks : "\(tracks) · \(missing.count) left out: couldn't be converted or found",
-                    warning: !missing.isEmpty)
+        $0.complete(
+          .prepare, missing.isEmpty ? tracks : "\(tracks) · \(missing.count) left out: couldn't be converted or found",
+          warning: !missing.isEmpty)
       }
       return try run(content)
     }
@@ -319,11 +328,13 @@ public final class IPodTransfer {
         continue
       }
       let dbid = previous?.dbid ?? ITunesDB.randomID()
-      tracks.append(ITunesTrack(title: item.title, album: item.album, artist: item.artist,
-                                albumArtist: item.albumArtist, genre: IPodContent.genre,
-                                trackNumber: item.trackNumber, trackCount: item.trackCount, size: size,
-                                durationMS: facts.durationMS, bitrate: facts.bitrate, sampleRate: facts.sampleRate,
-                                ipodPath: path, dbid: dbid))
+      tracks.append(
+        ITunesTrack(
+          title: item.title, album: item.album, artist: item.artist,
+          albumArtist: item.albumArtist, genre: IPodContent.genre,
+          trackNumber: item.trackNumber, trackCount: item.trackCount, size: size,
+          durationMS: facts.durationMS, bitrate: facts.bitrate, sampleRate: facts.sampleRate,
+          ipodPath: path, dbid: dbid))
       newManifest.tracks[item.uuid] = Manifest.Track(dbid: dbid, path: path, sourceSize: size)
       if let cover = item.cover { covers.append((dbid, item.album, cover)) }
     }
@@ -362,8 +373,9 @@ public final class IPodTransfer {
       }
 
       let merlinDBIDs = Set(manifest.tracks.values.map(\.dbid))
-      db.replace(tracks: tracks, removing: merlinDBIDs, playlists: playlists,
-                 removingPlaylists: Set(manifest.playlists.values))
+      db.replace(
+        tracks: tracks, removing: merlinDBIDs, playlists: playlists,
+        removingPlaylists: Set(manifest.playlists.values))
 
       // Covers: thumbnails and ArtworkDB first, then the iTunesDB.
       newManifest.artworkFiles = manifest.artworkFiles
@@ -449,8 +461,10 @@ public final class IPodTransfer {
   }
 
   /// The covers are a bonus: without them, the copy goes on.
-  private func makeCovers(_ db: ITunesDB, _ covers: [(dbid: UInt64, album: String, url: URL)], merlin: Set<UInt64>,
-                          oldFiles: [String]) throws -> IPodArtworkUpdate? {
+  private func makeCovers(
+    _ db: ITunesDB, _ covers: [(dbid: UInt64, album: String, url: URL)], merlin: Set<UInt64>,
+    oldFiles: [String]
+  ) throws -> IPodArtworkUpdate? {
     update { $0[.artwork].status = .running }
     if !covers.isEmpty { say("Preparing covers…") }
     var pace = PaceEstimator(total: Double(covers.count) * coverCost)

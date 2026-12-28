@@ -61,7 +61,9 @@ final class IPodSession {
       } catch {
         state = .failed
         // Whatever failed, that's why.
-        message = FileManager.default.fileExists(atPath: device.control.path) ? error.userMessage
+        message =
+          FileManager.default.fileExists(atPath: device.control.path)
+          ? error.userMessage
           : "The iPod was disconnected. Plug it in and start again."
         log.line("Error: \(error.userMessage)")
       }
@@ -169,16 +171,19 @@ struct IPodStartView: View {
       VStack(alignment: .leading, spacing: Layout.Spacing.section) {
         if let device {
           header(device)
-          Text("Copies the folders checked below. Each folder becomes an album and a playlist, under the genre “Merlin”; tracks without an artist get their section as artist. Your music already on the iPod stays.")
-            .fixedSize(horizontal: false, vertical: true)
+          Text(
+            "Copies the folders checked below. Each folder becomes an album and a playlist, under the genre “Merlin”; tracks without an artist get their section as artist. Your music already on the iPod stays."
+          )
+          .fixedSize(horizontal: false, vertical: true)
 
           SyncSelection(target: IPodContent.target(device), searchFocus: $searching)
 
           if let problem = status?.problem ?? status?.readError {
             notice("exclamationmark.triangle.fill", .red, "Merlin can't write to this iPod", problem)
           } else {
-            notice("info.circle", .secondary, "Turn off automatic syncing in Finder",
-                   "If Finder syncs this iPod with the Music app, it may remove what Merlin copied. Select the iPod in Finder and choose to manage music manually.")
+            notice(
+              "info.circle", .secondary, "Turn off automatic syncing in Finder",
+              "If Finder syncs this iPod with the Music app, it may remove what Merlin copied. Select the iPod in Finder and choose to manage music manually.")
           }
 
           HStack(spacing: Layout.Spacing.medium) {
@@ -197,8 +202,12 @@ struct IPodStartView: View {
               .disabled((status?.merlinTracks ?? 0) == 0 || status?.problem != nil)
 
             Spacer()
-            Button { app.eject(device) } label: { Label("Eject", systemImage: "eject") }
-              .controlSize(.large)
+            Button {
+              app.eject(device)
+            } label: {
+              Label("Eject", systemImage: "eject")
+            }
+            .controlSize(.large)
           }
           .confirmationDialog("Remove what Merlin copied to \(device.volumeName)?", isPresented: $confirmRemove) {
             Button("Remove \(status?.merlinTracks ?? 0) Track(s)", role: .destructive) { app.startIPod(device, job: .remove) }
@@ -266,18 +275,24 @@ struct IPodSessionView: View {
   @Environment(AppModel.self) private var app
 
   var body: some View {
-    TransferView(state: session.state, title: title, subtitle: subtitle, progress: session.progress, lines: session.lines, actions: {
-      if session.isRunning {
-        Button("Cancel", role: .cancel) { session.abort() }
-          // Too late once the iPod's library is being written.
-          .disabled(session.aborting || session.progress[.database].status != .waiting)
-      } else {
-        if session.state == .done, app.ipods.contains(session.device) {
-          Button { app.eject(session.device) } label: { Label("Eject", systemImage: "eject") }
+    TransferView(
+      state: session.state, title: title, subtitle: subtitle, progress: session.progress, lines: session.lines,
+      actions: {
+        if session.isRunning {
+          Button("Cancel", role: .cancel) { session.abort() }
+            // Too late once the iPod's library is being written.
+            .disabled(session.aborting || session.progress[.database].status != .waiting)
+        } else {
+          if session.state == .done, app.ipods.contains(session.device) {
+            Button {
+              app.eject(session.device)
+            } label: {
+              Label("Eject", systemImage: "eject")
+            }
+          }
+          Button("Done") { app.ipodSession = nil }.keyboardShortcut(.defaultAction)
         }
-        Button("Done") { app.ipodSession = nil }.keyboardShortcut(.defaultAction)
-      }
-    })
+      })
   }
 
   private var subtitle: String? {
@@ -320,7 +335,9 @@ struct NoIPodView: View {
           Label("\(ipod.name) isn't mounted", systemImage: "ipod")
         } description: {
           VStack(alignment: .leading, spacing: Layout.Spacing.small) {
-            Text("Your iPod is plugged in and has a disk, but it isn't mounted. Usually Finder took it: its device service unmounts an iPod a few seconds after it mounts, unless disk use is on.")
+            Text(
+              "Your iPod is plugged in and has a disk, but it isn't mounted. Usually Finder took it: its device service unmounts an iPod a few seconds after it mounts, unless disk use is on."
+            )
             Text("In Finder, select the iPod in the sidebar and, under Options, turn on “Enable disk use” and “Manually manage music”, then click Apply.")
           }
           .multilineTextAlignment(.leading)
@@ -336,7 +353,9 @@ struct NoIPodView: View {
         } description: {
           VStack(alignment: .leading, spacing: Layout.Spacing.small) {
             Text("macOS sees the iPod on USB, but its disk isn't available. Try, in order:")
-            Text("1. In Finder, select the iPod in the sidebar and, under Options, turn on “Enable disk use” and “Manually manage music”, then click Apply. Without it, Finder's device service unmounts and releases the iPod a few seconds after it mounts.")
+            Text(
+              "1. In Finder, select the iPod in the sidebar and, under Options, turn on “Enable disk use” and “Manually manage music”, then click Apply. Without it, Finder's device service unmounts and releases the iPod a few seconds after it mounts."
+            )
             Text("2. Unplug the iPod and plug it back in, directly into this Mac rather than through a hub.")
             Text("3. Put it in disk mode: hold Menu and Select until the Apple logo appears, then at once hold Select and Play/Pause until “Disk Mode” shows.")
             Text("4. If it still doesn't appear (or the iPod clicks or shows a sad face), its hard drive may be failing.")

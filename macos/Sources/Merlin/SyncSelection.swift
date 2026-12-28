@@ -57,9 +57,13 @@ struct SyncSelection: View {
               LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(listed) { f in
                   let n = stats[f.id]?.tracks ?? 0
-                  Toggle(isOn: Binding(get: { !excluded.contains(f.id) }, set: { on in
-                    app.edit("Selection") { try $0.setIncluded(on, folders: [f.id], target: target) }
-                  })) {
+                  Toggle(
+                    isOn: Binding(
+                      get: { !excluded.contains(f.id) },
+                      set: { on in
+                        app.edit("Selection") { try $0.setIncluded(on, folders: [f.id], target: target) }
+                      })
+                  ) {
                     HStack(spacing: Layout.Spacing.small) {
                       LocalCover(url: f.cover.map(library.url), symbol: "folder", size: Layout.Cover.checklist, version: app.libraryVersion)
                       Text(f.title).lineLimit(1)

@@ -34,8 +34,10 @@ public struct SpeakerPurchase: Equatable, Sendable {
     func walk(_ nodes: [JSONObject]) {
       for n in nodes {
         if n.str("type") == "CONTENT", let id = n.id("uuid"), (n.str("access_type") ?? "free") != "free", seen.insert(id).inserted {
-          out.append(SpeakerPurchase(id: id, title: n.text("title") ?? "Épisode", collectionID: n.id("collection_id"),
-                                     size: Int64(n.int("filesize"))))
+          out.append(
+            SpeakerPurchase(
+              id: id, title: n.text("title") ?? "Épisode", collectionID: n.id("collection_id"),
+              size: Int64(n.int("filesize"))))
         }
         walk(n.objs("child"))
       }

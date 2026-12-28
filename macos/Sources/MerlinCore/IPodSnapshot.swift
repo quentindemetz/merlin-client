@@ -52,21 +52,24 @@ public struct IPodSnapshot: Codable, Equatable, Identifiable, Sendable {
 
     let atoms = db.trackList?.children ?? []
     let tracks = atoms.enumerated().map { i, t in
-      Track(id: i, title: t.text(MHOD.title) ?? "(untitled)", artist: t.text(MHOD.artist), album: t.text(MHOD.album),
-            albumArtist: t.text(MHOD.albumArtist), trackNumber: Int(t.trackNumber), discNumber: Int(t.discNumber),
-            durationMS: Int(t.u32(MHIT.duration)), size: Int(t.u32(MHIT.size)), plays: Int(t.playCount), libraryID: sources[t.dbid])
+      Track(
+        id: i, title: t.text(MHOD.title) ?? "(untitled)", artist: t.text(MHOD.artist), album: t.text(MHOD.album),
+        albumArtist: t.text(MHOD.albumArtist), trackNumber: Int(t.trackNumber), discNumber: Int(t.discNumber),
+        durationMS: Int(t.u32(MHIT.duration)), size: Int(t.u32(MHIT.size)), plays: Int(t.playCount), libraryID: sources[t.dbid])
     }
     let byTrackID = Dictionary(atoms.enumerated().map { ($1.trackID, $0) }, uniquingKeysWith: { a, _ in a })
     let byDBID = Dictionary(atoms.enumerated().map { ($1.dbid, $0) }, uniquingKeysWith: { a, _ in a })
     var playlists = (db.section(MHSD.playlists)?.children.first?.children ?? []).filter { !$0.isMaster }.map { p in
-      Playlist(name: p.text(MHOD.title) ?? "(untitled)",
-               tracks: p.children.filter { $0.tag == "mhip" }.compactMap { byTrackID[$0.itemTrackID] })
+      Playlist(
+        name: p.text(MHOD.title) ?? "(untitled)",
+        tracks: p.children.filter { $0.tag == "mhip" }.compactMap { byTrackID[$0.itemTrackID] })
     }
     for (i, ids) in onTheGo.enumerated() {
       playlists.append(Playlist(name: "On-The-Go \(i + 1)", tracks: ids.compactMap { byDBID[$0] }))
     }
-    let snapshot = IPodSnapshot(id: device.syncID, name: device.volumeName, modelName: device.modelName, date: date,
-                                freeSpace: device.freeSpace, totalSpace: device.totalSpace, tracks: tracks, playlists: playlists)
+    let snapshot = IPodSnapshot(
+      id: device.syncID, name: device.volumeName, modelName: device.modelName, date: date,
+      freeSpace: device.freeSpace, totalSpace: device.totalSpace, tracks: tracks, playlists: playlists)
     // Unplugged meanwhile: missing files would pass for an empty iPod.
     guard fm.fileExists(atPath: (hasDatabase ? device.databaseURL : device.control).path) else {
       throw MerlinError("\(device.volumeName) was disconnected")
@@ -90,10 +93,11 @@ public struct IPodSnapshot: Codable, Equatable, Identifiable, Sendable {
     let wanted = library.syncedFolders(IPodContent.target(syncID: id)).flatMap(\.1)
     let here = tracks.filter { $0.libraryID != nil }
     let hereIDs = Set(here.compactMap(\.libraryID)), wantedIDs = Set(wanted.map(\.id))
-    return Changes(added: wanted.map(\.id).filter { !hereIDs.contains($0) },
-                   removed: here.compactMap(\.libraryID).filter { !wantedIDs.contains($0) },
-                   size: wanted.reduce(0) { $0 + Int64($1.size) },
-                   room: freeSpace + here.reduce(0) { $0 + Int64($1.size) })
+    return Changes(
+      added: wanted.map(\.id).filter { !hereIDs.contains($0) },
+      removed: here.compactMap(\.libraryID).filter { !wantedIDs.contains($0) },
+      size: wanted.reduce(0) { $0 + Int64($1.size) },
+      room: freeSpace + here.reduce(0) { $0 + Int64($1.size) })
   }
 
   /// Albums by name, their tracks in disc and track order. Tracks without
@@ -104,9 +108,11 @@ public struct IPodSnapshot: Codable, Equatable, Identifiable, Sendable {
       .map { key, tracks in
         let artists = Set(tracks.map(\.artist))
         let artist = !key.artist.isEmpty ? key.artist : artists.count == 1 ? tracks.first?.artist : nil
-        return Album(name: key.album, artist: artist, tracks: tracks.sorted {
-          ($0.discNumber, $0.trackNumber, $0.id) < ($1.discNumber, $1.trackNumber, $1.id)
-        })
+        return Album(
+          name: key.album, artist: artist,
+          tracks: tracks.sorted {
+            ($0.discNumber, $0.trackNumber, $0.id) < ($1.discNumber, $1.trackNumber, $1.id)
+          })
       }
       .sorted { a, b in
         if a.name.isEmpty != b.name.isEmpty { return b.name.isEmpty }

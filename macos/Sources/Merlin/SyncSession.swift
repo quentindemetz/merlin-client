@@ -60,29 +60,34 @@ final class SyncSession {
     }
     let content = app.library.flatMap { lib in
       settingID.map {
-        SpeakerPlaylist(library: lib, settingID: $0, coverDir: cacheDir.appendingPathComponent("speaker_covers"),
-                        convertedDir: cacheDir.appendingPathComponent("converted"), cancel: cancel)
+        SpeakerPlaylist(
+          library: lib, settingID: $0, coverDir: cacheDir.appendingPathComponent("speaker_covers"),
+          convertedDir: cacheDir.appendingPathComponent("converted"), cancel: cancel)
       }
     }
-    makeSync = { [weak self] in Sync(
-      backend: backend, cacheDir: cacheDir, wifi: SessionWifi(network: network, log: log, cancel: cancel, onChange: onWifi),
-      speaker: SpeakerOptions(logger: { speakerLog($0) }, cancel: cancel),
-      out: log, isolation: isolation,
-      content: content,
-      checkAll: checkAll,
-      onTransferEnd: { report in
-        if let settingID, case let card = report.int("sd_size"), card > 0 {
-          DispatchQueue.main.async { self?.app?.rememberSpeakerCard(settingID, size: Int64(card)) }
+    makeSync = { [weak self] in
+      Sync(
+        backend: backend, cacheDir: cacheDir, wifi: SessionWifi(network: network, log: log, cancel: cancel, onChange: onWifi),
+        speaker: SpeakerOptions(logger: { speakerLog($0) }, cancel: cancel),
+        out: log, isolation: isolation,
+        content: content,
+        checkAll: checkAll,
+        onTransferEnd: { report in
+          if let settingID, case let card = report.int("sd_size"), card > 0 {
+            DispatchQueue.main.async { self?.app?.rememberSpeakerCard(settingID, size: Int64(card)) }
+          }
+          let outcome: State =
+            report.str("status") == "SUCCESS"
+            ? .done
+            : (report.str("status_code") ?? "").hasPrefix("800") ? .aborted : .failed
+          DispatchQueue.main.async { self?.finishSpeakerPart(outcome) }
+        },
+        onProgress: { p in
+          latest.set(p)
+          DispatchQueue.main.async { self?.scheduleRefresh() }
         }
-        let outcome: State = report.str("status") == "SUCCESS" ? .done
-          : (report.str("status_code") ?? "").hasPrefix("800") ? .aborted : .failed
-        DispatchQueue.main.async { self?.finishSpeakerPart(outcome) }
-      },
-      onProgress: { p in
-        latest.set(p)
-        DispatchQueue.main.async { self?.scheduleRefresh() }
-      }
-    ) }
+      )
+    }
     log.onChange = { @Sendable [weak self] in
       DispatchQueue.main.async { self?.scheduleRefresh() }
     }
@@ -171,12 +176,14 @@ final class SessionWifi: SyncWifi {
 
   init(network: NetworkControl, log: SyncLog, cancel: CancelToken, onChange: @escaping (SyncSession.Waiting?, String?) -> Void) {
     self.onChange = onChange
-    wifi = Wifi(network: network, out: { log.line($0) }, onStatus: { [weak self] msg in
-      guard let self, var w = self.waiting else { return }
-      w.status = msg
-      self.waiting = w
-      self.publish()
-    }, cancel: cancel)
+    wifi = Wifi(
+      network: network, out: { log.line($0) },
+      onStatus: { [weak self] msg in
+        guard let self, var w = self.waiting else { return }
+        w.status = msg
+        self.waiting = w
+        self.publish()
+      }, cancel: cancel)
   }
 
   private func publish() { onChange(waiting, wifi.homeSSID) }

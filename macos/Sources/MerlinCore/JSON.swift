@@ -314,7 +314,8 @@ public indirect enum OrderedJSON: Equatable {
 
     mutating func hex4() throws -> UInt32 {
       guard i + Self.escapeDigits <= b.count,
-            let v = UInt32(String(decoding: b[i..<i + Self.escapeDigits], as: UTF8.self), radix: Units.hexRadix) else {
+        let v = UInt32(String(decoding: b[i..<i + Self.escapeDigits], as: UTF8.self), radix: Units.hexRadix)
+      else {
         throw fail("bad \\u escape")
       }
       i += Self.escapeDigits

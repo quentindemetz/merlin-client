@@ -20,6 +20,16 @@ jobs:
       - name: Run SwiftLint
         run: macos/lint.sh
 
+  # Same Swift as the Mac runners, for the same swift-format.
+  format:
+    runs-on: ubuntu-latest
+    container: swift:6.3.3
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the layout
+        run: macos/format.sh --check
+
   macos:
     runs-on: macos-latest
     timeout-minutes: 30

@@ -7,8 +7,9 @@ import UniformTypeIdentifiers
 
 /// A solid-colour JPEG/PNG.
 func solidImage(_ url: URL, width: Int, height: Int, rgb: (CGFloat, CGFloat, CGFloat), png: Bool = false) throws {
-  let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+  let ctx = CGContext(
+    data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
   ctx.setFillColor(red: rgb.0, green: rgb.1, blue: rgb.2, alpha: 1)
   ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
   let dest = CGImageDestinationCreateWithURL(url as CFURL, (png ? UTType.png : UTType.jpeg).identifier as CFString, 1, nil)!
@@ -28,8 +29,8 @@ func solidImage(_ url: URL, width: Int, height: Int, rgb: (CGFloat, CGFloat, CGF
     #expect(t.width == 100 && t.height == 50 && t.vpad == 25 && t.hpad == 0)
     func px(_ x: Int, _ y: Int) -> UInt16 { UInt16(t.pixels[(y * 100 + x) * 2]) | UInt16(t.pixels[(y * 100 + x) * 2 + 1]) << 8 }
     #expect(px(50, 50) == 0xF800) // red
-    #expect(px(50, 10) == 0)      // black band above
-    #expect(px(50, 90) == 0)      // and below
+    #expect(px(50, 10) == 0) // black band above
+    #expect(px(50, 90) == 0) // and below
   }
 
   @Test func rowAlignmentPadsRows() {
@@ -77,8 +78,9 @@ func solidImage(_ url: URL, width: Int, height: Int, rgb: (CGFloat, CGFloat, CGF
     for (i, (id, folder)) in [("t1", f1), ("t2", f1), ("t3", f2)].enumerated() {
       let src = lib.scratchURL("mp3")
       try silentMP3(frames: 40 + i).write(to: src)
-      _ = try lib.insertTrack(id: id, folderID: folder.id, title: id, artist: nil, episode: nil, duration: nil, audio: src,
-                              cover: id == "t1" && t1Cover ? image((0, 0, 1)) : nil, source: .file, sourceID: nil, sourceName: nil)
+      _ = try lib.insertTrack(
+        id: id, folderID: folder.id, title: id, artist: nil, episode: nil, duration: nil, audio: src,
+        cover: id == "t1" && t1Cover ? image((0, 0, 1)) : nil, source: .file, sourceID: nil, sourceName: nil)
     }
     return lib
   }

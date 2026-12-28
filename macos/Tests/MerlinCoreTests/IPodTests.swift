@@ -11,8 +11,9 @@ func silentMP3(frames: Int) -> Data {
 }
 
 func track(_ title: String, album: String = "Album", artist: String = "Artist", dbid: UInt64, path: String = ":iPod_Control:Music:F00:X.mp3") -> ITunesTrack {
-  ITunesTrack(title: title, album: album, artist: artist, genre: "Merlin", trackNumber: 1, trackCount: 1,
-              size: 1000, durationMS: 2000, bitrate: 128, sampleRate: 44100, ipodPath: path, dbid: dbid)
+  ITunesTrack(
+    title: title, album: album, artist: artist, genre: "Merlin", trackNumber: 1, trackCount: 1,
+    size: 1000, durationMS: 2000, bitrate: 128, sampleRate: 44100, ipodPath: path, dbid: dbid)
 }
 
 @Suite struct ITunesDBTests {
@@ -33,10 +34,13 @@ func track(_ title: String, album: String = "Album", artist: String = "Artist", 
 
   @Test func addsTracksPlaylistsAndIndexes() throws {
     let db = ITunesDB(name: "iPod")
-    db.replace(tracks: [track("Le loup", album: "Contes", artist: "Histoires", dbid: 1),
-                        track("Zébulon", album: "Contes", artist: "Histoires", dbid: 2),
-                        track("Abracadabra", album: "Comptines", artist: "Musique", dbid: 3)],
-               removing: [], playlists: [ITunesPlaylist(name: "Contes", id: 99, trackDBIDs: [1, 2])], removingPlaylists: [])
+    db.replace(
+      tracks: [
+        track("Le loup", album: "Contes", artist: "Histoires", dbid: 1),
+        track("Zébulon", album: "Contes", artist: "Histoires", dbid: 2),
+        track("Abracadabra", album: "Comptines", artist: "Musique", dbid: 3),
+      ],
+      removing: [], playlists: [ITunesPlaylist(name: "Contes", id: 99, trackDBIDs: [1, 2])], removingPlaylists: [])
     let back = try roundTrip(db)
     #expect(back.trackCount == 3)
     #expect(back.trackTitle(dbid: 2) == "Zébulon")
@@ -66,20 +70,23 @@ func track(_ title: String, album: String = "Album", artist: String = "Artist", 
 
   @Test func replacingKeepsOtherRecordsByteForByte() throws {
     let db = ITunesDB(name: "iPod")
-    db.replace(tracks: [track("Owner's song", dbid: 7)], removing: [],
-               playlists: [ITunesPlaylist(name: "Owner's list", id: 5, trackDBIDs: [7])], removingPlaylists: [])
+    db.replace(
+      tracks: [track("Owner's song", dbid: 7)], removing: [],
+      playlists: [ITunesPlaylist(name: "Owner's list", id: 5, trackDBIDs: [7])], removingPlaylists: [])
     let before = try ITunesDB(data: db.data())
     let owned = try #require(before.track(dbid: 7)).bytes
 
-    before.replace(tracks: [track("Merlin 1", dbid: 100), track("Merlin 2", dbid: 101)], removing: [],
-                   playlists: [ITunesPlaylist(name: "Merlin", id: 6, trackDBIDs: [100, 101])], removingPlaylists: [])
+    before.replace(
+      tracks: [track("Merlin 1", dbid: 100), track("Merlin 2", dbid: 101)], removing: [],
+      playlists: [ITunesPlaylist(name: "Merlin", id: 6, trackDBIDs: [100, 101])], removingPlaylists: [])
     let added = try roundTrip(before)
     #expect(added.track(dbid: 7)?.bytes == owned)
     #expect(added.playlistNames == ["Owner's list", "Merlin"])
 
     // Next time: one Merlin track goes, the other is rewritten.
-    added.replace(tracks: [track("Merlin 2 renamed", dbid: 101)], removing: [100, 101],
-                  playlists: [ITunesPlaylist(name: "Merlin", id: 6, trackDBIDs: [101])], removingPlaylists: [6])
+    added.replace(
+      tracks: [track("Merlin 2 renamed", dbid: 101)], removing: [100, 101],
+      playlists: [ITunesPlaylist(name: "Merlin", id: 6, trackDBIDs: [101])], removingPlaylists: [6])
     let after = try roundTrip(added)
     #expect(after.track(dbid: 7)?.bytes == owned)
     #expect(after.trackCount == 2)
@@ -97,15 +104,17 @@ func track(_ title: String, album: String = "Album", artist: String = "Artist", 
     let db = ITunesDB(name: "iPod")
     db.replace(tracks: [track("Owner", dbid: 9)], removing: [], playlists: [], removingPlaylists: [])
     db.replace(tracks: [track("Bravo", dbid: 1), track("Charlie", dbid: 2)], removing: [], playlists: [], removingPlaylists: [])
-    db.replace(tracks: [track("Alpha", dbid: 3), track("Bravo", dbid: 1), track("Charlie", dbid: 2)],
-               removing: [1, 2], playlists: [], removingPlaylists: [])
+    db.replace(
+      tracks: [track("Alpha", dbid: 3), track("Bravo", dbid: 1), track("Charlie", dbid: 2)],
+      removing: [1, 2], playlists: [], removingPlaylists: [])
     let back = try roundTrip(db)
     let list = try #require(back.trackList?.children)
     let mpl = try #require(back.masterPlaylist)
     #expect(mpl.children.filter { $0.tag == "mhip" }.map(\.itemTrackID) == list.map(\.trackID))
-    let titleIndex = try #require(mpl.children.first {
-      $0.tag == "mhod" && $0.type == MHOD.libraryIndex && Bytes.u32($0.payload, 0) == ITunesDB.SortKeys.Kind.title.rawValue
-    })
+    let titleIndex = try #require(
+      mpl.children.first {
+        $0.tag == "mhod" && $0.type == MHOD.libraryIndex && Bytes.u32($0.payload, 0) == ITunesDB.SortKeys.Kind.title.rawValue
+      })
     let positions = (0..<list.count).map { Int(Bytes.u32(titleIndex.payload, 48 + 4 * $0)) }
     #expect(positions.map { list[$0].string(MHOD.title) } == ["Alpha", "Bravo", "Charlie", "Owner"])
   }
@@ -115,8 +124,9 @@ func track(_ title: String, album: String = "Album", artist: String = "Artist", 
   @Test func tracksAreRenumberedAndPlaylistsFollow() throws {
     let db = ITunesDB(name: "iPod")
     db.replace(tracks: [track("Merlin", dbid: 1)], removing: [], playlists: [], removingPlaylists: [])
-    db.replace(tracks: [track("Owner", dbid: 9)], removing: [],
-               playlists: [ITunesPlaylist(name: "Owner's list", id: 5, trackDBIDs: [9])], removingPlaylists: [])
+    db.replace(
+      tracks: [track("Owner", dbid: 9)], removing: [],
+      playlists: [ITunesPlaylist(name: "Owner's list", id: 5, trackDBIDs: [9])], removingPlaylists: [])
     #expect(db.trackID(dbid: 9) == 53)
     db.replace(tracks: [], removing: [1], playlists: [], removingPlaylists: [])
     let back = try roundTrip(db)
@@ -128,8 +138,9 @@ func track(_ title: String, album: String = "Album", artist: String = "Artist", 
   /// track uses any more go away.
   @Test func albumAndArtistListsAreRebuilt() throws {
     let db = ITunesDB(name: "iPod")
-    db.replace(tracks: [track("A", album: "Old", artist: "Gone", dbid: 1), track("B", album: "Kept", artist: "Lou", dbid: 2)],
-               removing: [], playlists: [], removingPlaylists: [])
+    db.replace(
+      tracks: [track("A", album: "Old", artist: "Gone", dbid: 1), track("B", album: "Kept", artist: "Lou", dbid: 2)],
+      removing: [], playlists: [], removingPlaylists: [])
     db.replace(tracks: [], removing: [1], playlists: [], removingPlaylists: [])
     let back = try roundTrip(db)
     #expect(back.albumList?.children.map { $0.string(MHOD.albumAlbum) } == ["Kept"])
@@ -187,8 +198,9 @@ func track(_ title: String, album: String = "Album", artist: String = "Artist", 
 
   @Test func removedTracksLeaveTheOwnersPlaylists() throws {
     let db = ITunesDB(name: "iPod")
-    db.replace(tracks: [track("Mine", dbid: 1), track("Merlin", dbid: 2)], removing: [],
-               playlists: [ITunesPlaylist(name: "Mix", id: 5, trackDBIDs: [1, 2])], removingPlaylists: [])
+    db.replace(
+      tracks: [track("Mine", dbid: 1), track("Merlin", dbid: 2)], removing: [],
+      playlists: [ITunesPlaylist(name: "Mix", id: 5, trackDBIDs: [1, 2])], removingPlaylists: [])
     db.replace(tracks: [], removing: [2], playlists: [], removingPlaylists: [])
     let back = try roundTrip(db)
     #expect(back.playlistTrackIDs(named: "Mix") == [back.trackID(dbid: 1)!])
@@ -200,7 +212,7 @@ func track(_ title: String, album: String = "Album", artist: String = "Artist", 
     db.replace(tracks: [track("A", dbid: 1), track("B", dbid: 2)], removing: [], playlists: [], removingPlaylists: [])
     var w = ByteWriter()
     w.tag("mhdp"); w.u32(0x60); w.u32(0x1C); w.u32(2); w.zeros32(20)
-    w.u32(0); w.u32(0); w.u32(0); w.u32(0); w.u32(0); w.u32(0); w.u32(0)         // A: nothing
+    w.u32(0); w.u32(0); w.u32(0); w.u32(0); w.u32(0); w.u32(0); w.u32(0) // A: nothing
     w.u32(3); w.u32(123_456); w.u32(42_000); w.u32(80); w.u32(0); w.u32(1); w.u32(0) // B
     try db.applyPlayCounts(Data(w.bytes))
     let b = try #require(db.track(dbid: 2))
@@ -268,12 +280,15 @@ func track(_ title: String, album: String = "Album", artist: String = "Artist", 
     let belles = try lib.addFolder("Les Belles Histoires", section: "Histoires")
     let c1 = try lib.addFolder("Comptines", section: "Histoires")
     let c2 = try lib.addFolder("Comptines", section: "Musique")
-    for (id, title, folder) in [("t1", "Monsieur Loup", belles), ("t2", "Le Chat", belles), ("t3", "Pas téléchargé", belles),
-                                ("t4", "Une souris verte", c1), ("t5", "Frère Jacques", c2)] {
+    for (id, title, folder) in [
+      ("t1", "Monsieur Loup", belles), ("t2", "Le Chat", belles), ("t3", "Pas téléchargé", belles),
+      ("t4", "Une souris verte", c1), ("t5", "Frère Jacques", c2),
+    ] {
       let src = lib.scratchURL("mp3")
       try silentMP3(frames: 40 + Int(String(id.last!))!).write(to: src)
-      _ = try lib.insertTrack(id: id, folderID: folder.id, title: title, artist: nil, episode: nil, duration: nil,
-                              audio: src, cover: nil, source: .file, sourceID: nil, sourceName: nil)
+      _ = try lib.insertTrack(
+        id: id, folderID: folder.id, title: title, artist: nil, episode: nil, duration: nil,
+        audio: src, cover: nil, source: .file, sourceID: nil, sourceName: nil)
     }
     try FileManager.default.removeItem(at: lib.url("t3.mp3"))
     return lib
@@ -311,8 +326,9 @@ func track(_ title: String, album: String = "Album", artist: String = "Artist", 
     for (id, artist) in [("a", "Bernstein"), ("b", "Stanley Black"), ("c", "Bernstein")] {
       let src = lib.scratchURL("mp3")
       try silentMP3(frames: 40).write(to: src)
-      _ = try lib.insertTrack(id: id, folderID: folder.id, title: id, artist: artist, episode: nil, duration: nil,
-                              audio: src, cover: nil, source: .file, sourceID: nil, sourceName: nil)
+      _ = try lib.insertTrack(
+        id: id, folderID: folder.id, title: id, artist: artist, episode: nil, duration: nil,
+        audio: src, cover: nil, source: .file, sourceID: nil, sourceName: nil)
     }
     let content = try IPodContent.build(library: lib, target: Self.target)
     #expect(content.items.map(\.albumArtist) == Array(repeating: IPodContent.variousArtists, count: 3))
@@ -324,8 +340,9 @@ func track(_ title: String, album: String = "Album", artist: String = "Artist", 
     let out = Captured()
     // An owner's song already on the iPod.
     let owner = ITunesDB(name: "Lou's iPod")
-    owner.replace(tracks: [track("Owner's song", dbid: 7, path: ":iPod_Control:Music:F00:OWNR.mp3")], removing: [],
-                  playlists: [], removingPlaylists: [])
+    owner.replace(
+      tracks: [track("Owner's song", dbid: 7, path: ":iPod_Control:Music:F00:OWNR.mp3")], removing: [],
+      playlists: [], removingPlaylists: [])
     try owner.data().write(to: ipod.databaseURL)
     var w = ByteWriter() // the iPod played the owner's song twice
     w.tag("mhdp"); w.u32(0x60); w.u32(0x10); w.u32(1); w.zeros32(20); w.u32(2); w.u32(0); w.u32(0); w.u32(0)
@@ -377,8 +394,9 @@ func track(_ title: String, album: String = "Album", artist: String = "Artist", 
   @Test func snapshotOutlivesTheConnection() throws {
     let ipod = try device()
     let owner = ITunesDB(name: "iPod")
-    owner.replace(tracks: [track("B side", album: "Mine", dbid: 7), track("A side", album: "Mine", dbid: 8)], removing: [],
-                  playlists: [ITunesPlaylist(name: "Mix", id: 5, trackDBIDs: [8, 7, 8])], removingPlaylists: [])
+    owner.replace(
+      tracks: [track("B side", album: "Mine", dbid: 7), track("A side", album: "Mine", dbid: 8)], removing: [],
+      playlists: [ITunesPlaylist(name: "Mix", id: 5, trackDBIDs: [8, 7, 8])], removingPlaylists: [])
     try owner.data().write(to: ipod.databaseURL)
     try IPodTransfer(device: ipod, out: Captured()).run(try IPodContent.build(library: library(), target: Self.target))
     var w = ByteWriter() // since then, the iPod played "B side" twice and made an On-The-Go playlist

@@ -36,7 +36,8 @@ struct SpeakerState: Codable, Equatable {
   /// Another card size means another (or a reformatted) card: nothing is known.
   static func load(_ url: URL, cardSize: UInt32) -> SpeakerState {
     guard let data = try? Data(contentsOf: url), let s = try? JSONDecoder().decode(SpeakerState.self, from: data),
-          s.cardSize == cardSize else { return SpeakerState(cardSize: cardSize) }
+      s.cardSize == cardSize
+    else { return SpeakerState(cardSize: cardSize) }
     return s
   }
 

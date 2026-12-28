@@ -17,11 +17,12 @@ cd macos
 ./test.sh                 # core tests (fake speaker, real pf helper script against a fake pfctl)
 ./test.sh --sanitize=thread    # the same, looking for data races (or =address, for memory errors)
 ./lint.sh                 # SwiftLint, as an error for anything it finds (--fix corrects what it can)
+./format.sh               # lays the code out with swift-format (--check only reports)
 ```
 
-`lint.sh` also runs on CI, and before each commit once
+`lint.sh` and `format.sh --check` also run on CI, and before each commit once
 [prek](https://prek.j178.dev) is set up: `brew install prek && prek install`.
-It downloads the right SwiftLint by itself. The rules are in `.swiftlint.yml`;
+`lint.sh` downloads the right SwiftLint by itself. The rules are in `.swiftlint.yml`;
 one of them asks for named constants instead of bare numbers.
 
 The scripts work with the Xcode Command Line Tools alone. The app's state

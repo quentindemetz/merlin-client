@@ -25,8 +25,9 @@ struct BackupSettingsView: View {
       }
       Section("Access key") {
         TextField("Access key ID", text: $draft.accessKeyID, prompt: Text("AKIA…"))
-        SecureField("Secret access key", text: $secret,
-                    prompt: Text(backup.hasSecret && draft.accessKeyID == backup.settings.accessKeyID ? "saved in the Keychain" : "required"))
+        SecureField(
+          "Secret access key", text: $secret,
+          prompt: Text(backup.hasSecret && draft.accessKeyID == backup.settings.accessKeyID ? "saved in the Keychain" : "required"))
       }
       Section {
         Toggle("Back up automatically after changes", isOn: $draft.automatic)

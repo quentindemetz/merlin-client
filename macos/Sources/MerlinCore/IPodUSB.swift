@@ -24,11 +24,14 @@ public struct IPodUSB: Equatable, Sendable {
         IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
       }
       guard (prop("idVendor") as? Int) == appleVendor,
-            let name = (prop("USB Product Name") ?? prop("kUSBProductString")) as? String,
-            name.localizedCaseInsensitiveContains("iPod") else { continue }
+        let name = (prop("USB Product Name") ?? prop("kUSBProductString")) as? String,
+        name.localizedCaseInsensitiveContains("iPod")
+      else { continue }
       // The whole disk sits somewhere below the USB device, if there is one.
-      let bsd = IORegistryEntrySearchCFProperty(service, kIOServicePlane, "BSD Name" as CFString, kCFAllocatorDefault,
-                                                IOOptionBits(kIORegistryIterateRecursively)) as? String
+      let bsd =
+        IORegistryEntrySearchCFProperty(
+          service, kIOServicePlane, "BSD Name" as CFString, kCFAllocatorDefault,
+          IOOptionBits(kIORegistryIterateRecursively)) as? String
       out.append(IPodUSB(name: name, serial: prop("USB Serial Number") as? String, bsdName: bsd))
     }
     return out
@@ -41,7 +44,9 @@ public struct IPodUSB: Equatable, Sendable {
     guard out.status == 0 else {
       let text = out.text.trimmingCharacters(in: .whitespacesAndNewlines)
       if text.contains("Failed to find disk") {
-        throw MerlinError("the iPod's disk went away before it could be mounted — Finder probably released it. Turn on “Enable disk use” for the iPod in Finder, then plug it in again.")
+        throw MerlinError(
+          "the iPod's disk went away before it could be mounted — Finder probably released it. Turn on “Enable disk use” for the iPod in Finder, then plug it in again."
+        )
       }
       throw MerlinError("diskutil couldn't mount the iPod: \(text)")
     }

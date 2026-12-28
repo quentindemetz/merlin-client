@@ -45,24 +45,29 @@ struct IPodContentsView: View {
           }
         }
     } else {
-      ContentUnavailableView("Nothing read yet", systemImage: "ipod",
-                             description: Text("The iPod's contents show here once Merlin has read its music database."))
+      ContentUnavailableView(
+        "Nothing read yet", systemImage: "ipod",
+        description: Text("The iPod's contents show here once Merlin has read its music database."))
     }
   }
 
   private func content(_ snapshot: IPodSnapshot) -> some View {
     let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-    let shown = query.isEmpty ? snapshot.tracks : snapshot.tracks.filter { t in
-      [t.title, t.artist, t.album].contains { $0?.localizedStandardContains(query) == true }
-    }
+    let shown =
+      query.isEmpty
+      ? snapshot.tracks
+      : snapshot.tracks.filter { t in
+        [t.title, t.artist, t.album].contains { $0?.localizedStandardContains(query) == true }
+      }
     let ids = Set(shown.map(\.id))
     let all = Group(id: "all", name: "All Tracks", detail: nil, symbol: "music.note.list", tracks: shown)
     let albums = snapshot.albums.compactMap { a in
       makeGroup("album:\(a.tracks[0].id)", a.name.isEmpty ? "No Album" : a.name, a.artist, "square.stack", a.tracks.filter { ids.contains($0.id) })
     }
     let playlists = snapshot.playlists.enumerated().compactMap { i, p in
-      makeGroup("playlist:\(i)", p.name, nil, "music.note.list",
-            p.tracks.filter { ids.contains($0) && snapshot.tracks.indices.contains($0) }.map { snapshot.tracks[$0] })
+      makeGroup(
+        "playlist:\(i)", p.name, nil, "music.note.list",
+        p.tracks.filter { ids.contains($0) && snapshot.tracks.indices.contains($0) }.map { snapshot.tracks[$0] })
     }
     let current = (albums + playlists).first { $0.id == selectedGroup } ?? all
     return VStack(spacing: 0) {
@@ -97,14 +102,19 @@ struct IPodContentsView: View {
     let changes = app.library.map(snapshot.changes)
     return ScrollView {
       VStack(alignment: .leading, spacing: Layout.Spacing.section) {
-        Text("Check the library folders this iPod should have. Your choice is saved now and applied the next time you connect the iPod and click Copy to iPod. Your own music on it stays.")
-          .fixedSize(horizontal: false, vertical: true)
+        Text(
+          "Check the library folders this iPod should have. Your choice is saved now and applied the next time you connect the iPod and click Copy to iPod. Your own music on it stays."
+        )
+        .fixedSize(horizontal: false, vertical: true)
         if let changes {
           VStack(alignment: .leading, spacing: Layout.Spacing.tight) {
-            Label(changes.isEmpty ? "No tracks to add or remove"
-                    : "Next copy: \(changes.added.count) track(s) to add, \(changes.removed.count) to remove",
-                  systemImage: changes.isEmpty ? "checkmark.circle" : "arrow.triangle.2.circlepath")
-              .bold()
+            Label(
+              changes.isEmpty
+                ? "No tracks to add or remove"
+                : "Next copy: \(changes.added.count) track(s) to add, \(changes.removed.count) to remove",
+              systemImage: changes.isEmpty ? "checkmark.circle" : "arrow.triangle.2.circlepath"
+            )
+            .bold()
             if changes.size > changes.room {
               Text("This may not fit: about \(bytes(changes.size)) checked, and room for \(bytes(changes.room)).").foregroundStyle(.red)
             }
@@ -130,7 +140,14 @@ struct IPodContentsView: View {
       Image(systemName: "ipod").font(.system(size: Layout.Symbol.deviceHeader)).foregroundStyle(.tint)
       VStack(alignment: .leading, spacing: Layout.Spacing.line) {
         if app.ipodSnapshots.count > 1 {
-          Picker("iPod", selection: Binding(get: { snapshot.id }, set: { selectedIPod = $0; selectedGroup = nil })) {
+          Picker(
+            "iPod",
+            selection: Binding(
+              get: { snapshot.id },
+              set: {
+                selectedIPod = $0; selectedGroup = nil
+              })
+          ) {
             ForEach(app.ipodSnapshots) { Text($0.name).tag($0.id) }
           }
           .labelsHidden()
@@ -156,14 +173,17 @@ struct IPodContentsView: View {
 
   private func details(_ s: IPodSnapshot) -> String {
     let merlin = s.tracks.filter { $0.libraryID != nil }.count
-    return [s.modelName, "\(s.tracks.count) track(s)", merlin > 0 ? "\(merlin) from Merlin" : nil,
-            "\(bytes(s.freeSpace)) free of \(bytes(s.totalSpace))"].compactMap { $0 }.joined(separator: " · ")
+    return [
+      s.modelName, "\(s.tracks.count) track(s)", merlin > 0 ? "\(merlin) from Merlin" : nil,
+      "\(bytes(s.freeSpace)) free of \(bytes(s.totalSpace))",
+    ].compactMap { $0 }.joined(separator: " · ")
   }
 
   private func row(_ g: Group) -> some View {
     HStack(spacing: Layout.Spacing.row) {
-      LocalCover(url: g.id.hasPrefix("album:") ? g.tracks.lazy.compactMap(cover).first : nil, symbol: g.symbol, size: Layout.Cover.album,
-                 version: app.libraryVersion)
+      LocalCover(
+        url: g.id.hasPrefix("album:") ? g.tracks.lazy.compactMap(cover).first : nil, symbol: g.symbol, size: Layout.Cover.album,
+        version: app.libraryVersion)
       VStack(alignment: .leading, spacing: Layout.Spacing.line) {
         Text(g.name).lineLimit(2)
         Text([g.detail, "\(g.tracks.count) track\(g.tracks.count == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " · "))
@@ -182,9 +202,13 @@ struct IPodContentsView: View {
       VStack(alignment: .leading, spacing: 0) {
         VStack(alignment: .leading, spacing: Layout.Spacing.tight) {
           Text(g.name).font(.title2.bold()).lineLimit(2)
-          Text([g.detail, "\(g.tracks.count) track(s)", CatalogFormat.duration(g.tracks.reduce(0) { $0 + $1.durationMS } / Units.millisecondsPerSecond),
-                bytes(g.tracks.reduce(0) { $0 + Int64($1.size) })].compactMap { $0 }.joined(separator: " · "))
-            .foregroundStyle(.secondary)
+          Text(
+            [
+              g.detail, "\(g.tracks.count) track(s)", CatalogFormat.duration(g.tracks.reduce(0) { $0 + $1.durationMS } / Units.millisecondsPerSecond),
+              bytes(g.tracks.reduce(0) { $0 + Int64($1.size) }),
+            ].compactMap { $0 }.joined(separator: " · ")
+          )
+          .foregroundStyle(.secondary)
         }
         .padding(Layout.Spacing.medium)
         Divider()
@@ -197,7 +221,8 @@ struct IPodContentsView: View {
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
           }
-          TableColumn("Plays") { r in Text(r.track.plays > 0 ? "\(r.track.plays)" : "").monospacedDigit().foregroundStyle(.secondary) }.width(Layout.Width.plays)
+          TableColumn("Plays") { r in Text(r.track.plays > 0 ? "\(r.track.plays)" : "").monospacedDigit().foregroundStyle(.secondary) }.width(
+            Layout.Width.plays)
           TableColumn("Time") { r in
             Text(CatalogFormat.duration(r.track.durationMS / Units.millisecondsPerSecond) ?? "").monospacedDigit().foregroundStyle(.secondary)
           }

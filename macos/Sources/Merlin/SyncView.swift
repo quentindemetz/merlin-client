@@ -31,8 +31,10 @@ struct SyncView: View {
             SpeakerPicker()
           }
         }
-        Text("The speaker gets the folders checked below, each in its section, in place of what Merlin's servers would put on it. You'll be asked to switch the speaker's Wi-Fi on: this Mac joins it by itself, and reconnects to your usual network at the end.")
-          .fixedSize(horizontal: false, vertical: true)
+        Text(
+          "The speaker gets the folders checked below, each in its section, in place of what Merlin's servers would put on it. You'll be asked to switch the speaker's Wi-Fi on: this Mac joins it by itself, and reconnects to your usual network at the end."
+        )
+        .fixedSize(horizontal: false, vertical: true)
 
         if let id = app.settingID {
           SyncSelection(target: SpeakerPlaylist.target(id), capacity: app.speakerCards[id], searchFocus: $searching)
@@ -43,10 +45,12 @@ struct SyncView: View {
             Toggle(isOn: $isolate) {
               VStack(alignment: .leading, spacing: Layout.Spacing.line) {
                 Text("Keep this Mac's other traffic away from the speaker")
-                Text(isolate
-                  ? "Recommended. macOS asks for an administrator password once per session."
-                  : "The speaker will likely crash and reboot during the transfer.")
-                  .font(.caption).foregroundStyle(isolate ? Color.secondary : Color.red)
+                Text(
+                  isolate
+                    ? "Recommended. macOS asks for an administrator password once per session."
+                    : "The speaker will likely crash and reboot during the transfer."
+                )
+                .font(.caption).foregroundStyle(isolate ? Color.secondary : Color.red)
               }
             }
             .toggleStyle(.switch)
@@ -68,8 +72,10 @@ struct SyncView: View {
               Image(systemName: "location.slash").foregroundStyle(.orange)
               VStack(alignment: .leading, spacing: Layout.Spacing.snug) {
                 Text("Location Services are off for Merlin").bold()
-                Text("macOS only lets apps with Location access read Wi-Fi names. Without it, this Mac keeps trying to join the speaker and lets macOS pick your network back afterwards.")
-                  .font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(
+                  "macOS only lets apps with Location access read Wi-Fi names. Without it, this Mac keeps trying to join the speaker and lets macOS pick your network back afterwards."
+                )
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
                 Button("Open Location Settings…") {
                   NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices")!)
                 }
@@ -105,22 +111,28 @@ struct SessionView: View {
       if let waiting = session.waiting, session.isRunning {
         SpeakerPrompt(waiting: waiting, home: session.homeSSID)
       } else {
-        TransferView(state: session.state, title: title, subtitle: subtitle, progress: session.progress, lines: session.lines,
-                     openLogs: { app.openLogs() }, actions: {
-          if session.isFinished {
-            Button("Done") { app.syncSession = nil }
-              .keyboardShortcut(.defaultAction)
-              .disabled(session.reporting)
-          }
-        })
+        TransferView(
+          state: session.state, title: title, subtitle: subtitle, progress: session.progress, lines: session.lines,
+          openLogs: { app.openLogs() },
+          actions: {
+            if session.isFinished {
+              Button("Done") { app.syncSession = nil }
+                .keyboardShortcut(.defaultAction)
+                .disabled(session.reporting)
+            }
+          })
       }
     }
     .toolbar {
       ToolbarItem {
         if session.isRunning {
-          Button(role: .destructive) { session.abort() } label: { Label("Abort", systemImage: "stop.fill") }
-            .disabled(session.aborting)
-            .help("Stop the transfer; the abort is reported to Merlin")
+          Button(role: .destructive) {
+            session.abort()
+          } label: {
+            Label("Abort", systemImage: "stop.fill")
+          }
+          .disabled(session.aborting)
+          .help("Stop the transfer; the abort is reported to Merlin")
         }
       }
     }

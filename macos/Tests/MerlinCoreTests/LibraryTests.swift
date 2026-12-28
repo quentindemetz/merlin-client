@@ -14,9 +14,10 @@ struct TaggedMedia: MediaTools {
   var log = Locked<[String]>([])
 
   func probe(_ path: URL) throws -> MediaInfo {
-    MediaInfo(title: path.deletingPathExtension().lastPathComponent.capitalized, artist: "Henri Dès", album: album, trackNumber: track,
-              duration: 61, codec: path.pathExtension == "mp3" ? "mp3" : "vorbis", sampleRate: 44_100, channels: 2, bitRate: bitRate,
-              hasCover: cover)
+    MediaInfo(
+      title: path.deletingPathExtension().lastPathComponent.capitalized, artist: "Henri Dès", album: album, trackNumber: track,
+      duration: 61, codec: path.pathExtension == "mp3" ? "mp3" : "vorbis", sampleRate: 44_100, channels: 2, bitRate: bitRate,
+      hasCover: cover)
   }
   func prepareAudio(_ src: URL, _ dest: URL, _ info: MediaInfo) throws -> ImportAction {
     if info.isSpeakerReady {
@@ -70,8 +71,9 @@ struct TaggedMedia: MediaTools {
 
   @Test func importsGoIntoAFolderPerAlbum() throws {
     let lib = try MediaLibrary(root: root)
-    let (a, action) = try lib.importFile(try source("le loup.mp3"), into: .byAlbum(section: "Musique"),
-                                         media: TaggedMedia(album: "Comptines", track: 2, cover: true))
+    let (a, action) = try lib.importFile(
+      try source("le loup.mp3"), into: .byAlbum(section: "Musique"),
+      media: TaggedMedia(album: "Comptines", track: 2, cover: true))
     #expect(action == .copied)
     try lib.importFile(try source("la souris.mp3"), into: .byAlbum(section: "Musique"), media: TaggedMedia(album: "comptines", track: 1))
     try lib.importFile(try source("sans_album.mp3"), into: .byAlbum(section: "Musique"), media: TaggedMedia())
@@ -220,8 +222,10 @@ final class StubCatalog: CatalogSource {
     c.files["https://img/ep.png"] = try Data(contentsOf: img)
     for i in 1...3 { c.files["https://audio/\(i).mp3"] = silentMP3(frames: 10 + i) }
     let episodes: [JSONObject] = (1...3).map { i in
-      ["id": "c\(i)", "title": "Épisode \(i)", "episode": 4 - i, "duration": 600 + i, "author": "Bayard",
-       "audio_url": "https://audio/\(i).mp3", "images": [["url": "https://img/ep.png"]]]
+      [
+        "id": "c\(i)", "title": "Épisode \(i)", "episode": 4 - i, "duration": 600 + i, "author": "Bayard",
+        "audio_url": "https://audio/\(i).mp3", "images": [["url": "https://img/ep.png"]],
+      ]
     }
     for e in episodes { c.contents[e.str("id")!] = e }
     c.collections["col"] = ["id": "col", "title": "Les Belles Histoires", "images": [["url": "https://img/col.png"]], "contents": episodes]
@@ -333,10 +337,10 @@ final class StubCatalog: CatalogSource {
   deinit { try? FileManager.default.removeItem(at: dir) }
 
   static let serverTree = """
-  [{"uuid":"sec-h","title":"Histoires","child":[{"uuid":"f-old","title":"Old","child":[{"uuid":"t-old","title":"Old"}]}]},
-   {"uuid":"sec-m","title":"Musique","child":[]},
-   {"uuid":"fav","title":"Merlin_favorite","favorite":1,"child":[{"uuid":"t-old","title":"Old"}]}]
-  """
+    [{"uuid":"sec-h","title":"Histoires","child":[{"uuid":"f-old","title":"Old","child":[{"uuid":"t-old","title":"Old"}]}]},
+     {"uuid":"sec-m","title":"Musique","child":[]},
+     {"uuid":"fav","title":"Merlin_favorite","favorite":1,"child":[{"uuid":"t-old","title":"Old"}]}]
+    """
 
   @Test func libraryFoldersGoIntoTheirSections() throws {
     let lib = try MediaLibrary(root: dir.appendingPathComponent("lib"))
@@ -350,11 +354,14 @@ final class StubCatalog: CatalogSource {
     }
     try lib.setIncluded(false, folders: [skipped.id], target: SpeakerPlaylist.target("s1"))
 
-    var plan: JSONObject = ["playlistText": Self.serverTree, "fileList": [
-      ["type": "image", "filename": "sec-h.jpg", "url": "https://cdn/sec-h.jpg"],
-      ["type": "image", "filename": "f-old.jpg", "url": "https://cdn/f-old.jpg"],
-      ["type": "audio", "filename": "t-old.mp3", "url": "https://cdn/t-old.mp3"],
-    ]]
+    var plan: JSONObject = [
+      "playlistText": Self.serverTree,
+      "fileList": [
+        ["type": "image", "filename": "sec-h.jpg", "url": "https://cdn/sec-h.jpg"],
+        ["type": "image", "filename": "f-old.jpg", "url": "https://cdn/f-old.jpg"],
+        ["type": "audio", "filename": "t-old.mp3", "url": "https://cdn/t-old.mp3"],
+      ],
+    ]
     let covers = dir.appendingPathComponent("covers")
     let s = try SpeakerPlaylist(library: lib, settingID: "s1", coverDir: covers, media: TaggedMedia()).build(&plan)
     #expect(s == SpeakerPlaylist.Summary(folders: 2, tracks: 2))
@@ -412,13 +419,16 @@ final class StubCatalog: CatalogSource {
       try lib.importFile(src, into: .folder(f.id), media: TaggedMedia())
     }
     let server = """
-    [{"uuid":"fav","title":"Merlin_favorite","favorite":1,"child":[]},
-     {"uuid":"recent","title":"Dernier ajouts","child":[{"uuid":"t-old","title":"Old"}]}]
-    """
-    var plan: JSONObject = ["playlistText": server, "fileList": [
-      ["type": "image", "filename": "fav.jpg", "url": "https://cdn/fav.jpg"],
-      ["type": "image", "filename": "recent.jpg", "url": "https://cdn/recent.jpg"],
-    ]]
+      [{"uuid":"fav","title":"Merlin_favorite","favorite":1,"child":[]},
+       {"uuid":"recent","title":"Dernier ajouts","child":[{"uuid":"t-old","title":"Old"}]}]
+      """
+    var plan: JSONObject = [
+      "playlistText": server,
+      "fileList": [
+        ["type": "image", "filename": "fav.jpg", "url": "https://cdn/fav.jpg"],
+        ["type": "image", "filename": "recent.jpg", "url": "https://cdn/recent.jpg"],
+      ],
+    ]
     let covers = dir.appendingPathComponent("c")
     try SpeakerPlaylist(library: lib, settingID: "s1", coverDir: covers, media: TaggedMedia()).build(&plan)
     let tree = try JSON.parse(plan["playlistText"] as! String) as! [JSONObject]
@@ -461,13 +471,16 @@ final class StubCatalog: CatalogSource {
     }
     let covers = dir.appendingPathComponent("c")
     let playlistText = """
-    [{"uuid":"sec-h","title":"Histoires","child":[]},{"uuid":"sec-l","title":"Langues","child":[]},
-     {"uuid":"fav","title":"Merlin_favorite","favorite":1,"child":[]}]
-    """
-    var first: JSONObject = ["playlistText": playlistText, "fileList": [
-      ["type": "image", "filename": "sec-h.jpg", "url": "https://cdn/sec-h.jpg"],
-      ["type": "image", "filename": "sec-l.jpg", "url": "https://cdn/sec-l.jpg"],
-    ]]
+      [{"uuid":"sec-h","title":"Histoires","child":[]},{"uuid":"sec-l","title":"Langues","child":[]},
+       {"uuid":"fav","title":"Merlin_favorite","favorite":1,"child":[]}]
+      """
+    var first: JSONObject = [
+      "playlistText": playlistText,
+      "fileList": [
+        ["type": "image", "filename": "sec-h.jpg", "url": "https://cdn/sec-h.jpg"],
+        ["type": "image", "filename": "sec-l.jpg", "url": "https://cdn/sec-l.jpg"],
+      ],
+    ]
     try SpeakerPlaylist(library: lib, settingID: "s1", coverDir: covers, media: TaggedMedia()).build(&first)
 
     var later: JSONObject = ["playlistText": #"[{"uuid":"fav","title":"Merlin_favorite","favorite":1,"child":[]}]"#, "fileList": [JSONObject]()]
@@ -478,8 +491,9 @@ final class StubCatalog: CatalogSource {
     // Merlin's own section: the shipped cover, not Merlin's JPEG.
     let histoires = try #require(files.first { $0.str("filename") == "sec-h.jpg" })
     #expect(histoires.str("url") == nil)
-    #expect(try Data(contentsOf: URL(fileURLWithPath: #require(histoires.str("path"))))
-      == Data(contentsOf: #require(SpeakerPlaylist.bundledCover("histoires"))))
+    #expect(
+      try Data(contentsOf: URL(fileURLWithPath: #require(histoires.str("path"))))
+        == Data(contentsOf: #require(SpeakerPlaylist.bundledCover("histoires"))))
     // Another section: Merlin's cover, ours if it can't be downloaded.
     let langues = try #require(files.first { $0.str("filename") == "sec-l.jpg" })
     #expect(langues.str("url") == "https://cdn/sec-l.jpg")
@@ -540,8 +554,9 @@ final class StubCatalog: CatalogSource {
 
   @Test func trackNumbersFallBackToTheFolderOrder() {
     func track(_ episode: Int?) -> MediaLibrary.Track {
-      MediaLibrary.Track(id: UUID().uuidString, folderID: "f", title: "t", artist: nil, episode: episode, position: 0, duration: nil,
-                         audio: "a.mp3", size: 1, cover: nil, source: .file, sourceID: nil, sourceName: nil, addedAt: 0, speakerReady: true)
+      MediaLibrary.Track(
+        id: UUID().uuidString, folderID: "f", title: "t", artist: nil, episode: episode, position: 0, duration: nil,
+        audio: "a.mp3", size: 1, cover: nil, source: .file, sourceID: nil, sourceName: nil, addedAt: 0, speakerReady: true)
     }
     #expect(SpeakerPlaylist.trackNumbers([track(5), track(6)]) == [5, 6])
     #expect(SpeakerPlaylist.trackNumbers([track(1), track(1)]) == [1, 2], "duplicates")

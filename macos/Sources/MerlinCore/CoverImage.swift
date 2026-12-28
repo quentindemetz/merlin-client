@@ -33,7 +33,8 @@ public enum CoverImage {
   /// A size x size crop filling the square (what the speaker shows).
   public static func square(_ src: URL, to dest: URL, size: Int = Media.coverSize) throws {
     guard let source = CGImageSourceCreateWithURL(src as CFURL, nil),
-          let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+      let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+    else {
       throw MerlinError("can't read the image \(src.lastPathComponent)")
     }
     try writeSpeakerJPEG(flatten(image, width: size, height: size, fill: true), to: dest)
@@ -67,8 +68,9 @@ public enum CoverImage {
 
   static func fingerprint(_ url: URL, side: Int = 16) -> [UInt8]? {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-          let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-          let ctx = RGBA.context(width: side, height: side, packed: true) else { return nil }
+      let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+      let ctx = RGBA.context(width: side, height: side, packed: true)
+    else { return nil }
     ctx.interpolationQuality = .medium
     ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
     guard let data = ctx.data else { return nil }
@@ -80,7 +82,8 @@ public enum CoverImage {
   /// (tracks of an album sharing its art stay apart on the speaker).
   public static func addNumber(_ number: Int, to url: URL) throws {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-          let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+      let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+    else {
       throw MerlinError("can't read the image \(url.lastPathComponent)")
     }
     let w = image.width, h = image.height
@@ -120,7 +123,8 @@ public enum CoverImage {
   static func snappedToRGB565(_ image: CGImage) throws -> CGImage {
     let w = image.width, h = image.height
     guard let ctx = RGBA.context(width: w, height: h, packed: true),
-          let data = ctx.data else {
+      let data = ctx.data
+    else {
       throw MerlinError("can't draw the cover")
     }
     ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))

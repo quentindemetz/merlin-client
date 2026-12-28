@@ -18,8 +18,9 @@ final class TCPConnection {
   var isOpen: Bool { fd >= 0 }
 
   static func connect(host: String, port: Int, timeout: Double, cancel: CancelToken?) throws -> TCPConnection {
-    var hints = addrinfo(ai_flags: AI_NUMERICSERV, ai_family: AF_UNSPEC, ai_socktype: SOCK_STREAM,
-                         ai_protocol: IPPROTO_TCP, ai_addrlen: 0, ai_canonname: nil, ai_addr: nil, ai_next: nil)
+    var hints = addrinfo(
+      ai_flags: AI_NUMERICSERV, ai_family: AF_UNSPEC, ai_socktype: SOCK_STREAM,
+      ai_protocol: IPPROTO_TCP, ai_addrlen: 0, ai_canonname: nil, ai_addr: nil, ai_next: nil)
     var res: UnsafeMutablePointer<addrinfo>?
     let rc = getaddrinfo(host, String(port), &hints, &res)
     guard rc == 0, let info = res else {

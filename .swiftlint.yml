@@ -66,7 +66,7 @@ line_length:
   ignores_interpolated_strings: true
   # Help texts in the views.
   ignores_multiline_strings: true
-  excluded_lines_patterns: ['^\s+Text\("']
+  excluded_lines_patterns: ['^\s+(Text\()?"']
 large_tuple: 4
 nesting:
   type_level: 2

@@ -33,8 +33,10 @@ extension IPodTransfer {
   /// Merlin owns or owned. Links in `db` are updated. nil: this iPod shows
   /// no artwork, or there is none to add or remove. `onCover`: called with
   /// the index of each cover before it's handled.
-  func prepareArtwork(_ db: ITunesDB, covers: [(dbid: UInt64, album: String, url: URL)], merlin: Set<UInt64>,
-                      oldFiles: [String], onCover: (Int) -> Void = { _ in }) throws -> IPodArtworkUpdate? {
+  func prepareArtwork(
+    _ db: ITunesDB, covers: [(dbid: UInt64, album: String, url: URL)], merlin: Set<UInt64>,
+    oldFiles: [String], onCover: (Int) -> Void = { _ in }
+  ) throws -> IPodArtworkUpdate? {
     var artwork: ArtworkDB?
     if let data = try? Data(contentsOf: artworkDBURL) {
       do {
@@ -125,9 +127,10 @@ extension IPodTransfer {
 
     let data = adb.data()
     _ = try ArtworkDB(data: data) // reads back
-    return IPodArtworkUpdate(data: data, newFiles: written,
-                             oldFiles: oldFiles.filter { !ownerFiles.contains($0) && !written.map(\.lastPathComponent).contains($0) },
-                             fileNames: written.map(\.lastPathComponent), images: count)
+    return IPodArtworkUpdate(
+      data: data, newFiles: written,
+      oldFiles: oldFiles.filter { !ownerFiles.contains($0) && !written.map(\.lastPathComponent).contains($0) },
+      fileNames: written.map(\.lastPathComponent), images: count)
   }
 
   /// Writes the ArtworkDB, keeping the previous one to put back if the

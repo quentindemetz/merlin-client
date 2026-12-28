@@ -69,9 +69,11 @@ struct SearchField: View {
         Button {
           text = ""
           focused.wrappedValue = true
-        } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-          .buttonStyle(.plain)
-          .help("Clear")
+        } label: {
+          Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain)
+        .help("Clear")
       }
     }
     .padding(.horizontal, Layout.Spacing.row)
@@ -90,17 +92,20 @@ struct SearchView: View {
       // A field of its own: .searchable on a view swapped into the split
       // view's detail never reaches the window toolbar on macOS.
       SearchField(prompt: "Search the catalog", text: $app.searchText, focus: $fieldFocused, onSubmit: submit)
-      .padding(.horizontal, Layout.Spacing.large)
-      .padding(.vertical, Layout.Spacing.row)
+        .padding(.horizontal, Layout.Spacing.large)
+        .padding(.vertical, Layout.Spacing.row)
       Divider()
       NavigationStack(path: $app.searchPath) {
         Group {
           if app.searchQuery.isEmpty {
-            ContentUnavailableView("Search the catalog", systemImage: "magnifyingglass",
-                                   description: Text("Type a title, a character or an author above, then press Return."))
+            ContentUnavailableView(
+              "Search the catalog", systemImage: "magnifyingglass",
+              description: Text("Type a title, a character or an author above, then press Return."))
           } else {
-            Loading(key: [app.searchQuery, String(app.contentVersion)], "Searching…",
-                    load: { [backend = app.backend, q = app.searchQuery] in try backend.search(q) }) { results, _ in
+            Loading(
+              key: [app.searchQuery, String(app.contentVersion)], "Searching…",
+              load: { [backend = app.backend, q = app.searchQuery] in try backend.search(q) }
+            ) { results, _ in
               let items = CatalogSection.unique(results.compactMap(CatalogItem.element))
               if items.isEmpty {
                 ContentUnavailableView.search(text: app.searchQuery)
@@ -165,8 +170,12 @@ struct ItemList<Header: View>: View {
             if item.isContent {
               CatalogRow(item: item)
             } else {
-              Button { item.route.map(open) } label: { CatalogRow(item: item).contentShape(Rectangle()) }
-                .buttonStyle(.plain)
+              Button {
+                item.route.map(open)
+              } label: {
+                CatalogRow(item: item).contentShape(Rectangle())
+              }
+              .buttonStyle(.plain)
             }
           }
         }
@@ -181,9 +190,13 @@ struct ItemList<Header: View>: View {
     }
     .toolbar {
       ToolbarItem {
-        Button { add(selectedItems) } label: { Label("Download to Library", systemImage: "arrow.down.circle") }
-          .help("Download the selected episodes (or collection) to your library")
-          .disabled(!canAdd(selectedItems))
+        Button {
+          add(selectedItems)
+        } label: {
+          Label("Download to Library", systemImage: "arrow.down.circle")
+        }
+        .help("Download the selected episodes (or collection) to your library")
+        .disabled(!canAdd(selectedItems))
       }
     }
   }
@@ -298,10 +311,13 @@ struct CollectionView: View {
       let meta = [CatalogFormat.ages(col), CatalogFormat.episodes(col), CatalogFormat.duration(of: col), col.text("status")]
         .compactMap { $0 }.joined(separator: " · ")
       let brands = col.objs("brands").compactMap { $0.text("title") }.joined(separator: ", ")
-      ItemList(sections: [CatalogSection(id: 0, title: episodes.isEmpty ? "No episode available" : "Episodes", items: CatalogSection.unique(episodes))],
-               collection: id) {
-        DetailHeader(title: title, imageURL: CatalogFormat.imageURL(col), symbol: "books.vertical",
-                     lines: [meta, brands].filter { !$0.isEmpty }, description: col.text("description"))
+      ItemList(
+        sections: [CatalogSection(id: 0, title: episodes.isEmpty ? "No episode available" : "Episodes", items: CatalogSection.unique(episodes))],
+        collection: id
+      ) {
+        DetailHeader(
+          title: title, imageURL: CatalogFormat.imageURL(col), symbol: "books.vertical",
+          lines: [meta, brands].filter { !$0.isEmpty }, description: col.text("description"))
       }
       .toolbar {
         ToolbarItem {
@@ -312,11 +328,13 @@ struct CollectionView: View {
               .help("Every episode of this collection is in your library")
           } else {
             Button {
-              app.download(collection: id, title: title,
-                           size: episodes.filter { !app.inLibrary.contains($0.itemID) }.reduce(0) { $0 + $1.size })
+              app.download(
+                collection: id, title: title,
+                size: episodes.filter { !app.inLibrary.contains($0.itemID) }.reduce(0) { $0 + $1.size })
             } label: {
-              Label(missing < episodes.count ? "Download \(missing) Remaining Episode(s)" : "Download All Episodes",
-                    systemImage: "arrow.down.square")
+              Label(
+                missing < episodes.count ? "Download \(missing) Remaining Episode(s)" : "Download All Episodes",
+                systemImage: "arrow.down.square")
             }
             .help("Download the episodes of this collection that aren't in your library yet")
             .disabled(episodes.isEmpty || app.tasks.catalogIDs.contains(id))
@@ -338,12 +356,15 @@ struct ContentDetailView: View {
     Loading(key: [id, String(app.contentVersion)], "Loading…", load: { [backend = app.backend] in try backend.content(id) }) { c, _ in
       let credits = [c.text("author").map { "by \($0)" }, c.text("narrator").map { "read by \($0)" }, CatalogFormat.ages(c)]
         .compactMap { $0 }.joined(separator: " · ")
-      let meta = [CatalogFormat.duration(of: c), c["audio_size"] != nil ? String(format: "%.1f MB", Double(c.int("audio_size")) / Double(Units.bytesPerMebibyte)) : nil]
-        .compactMap { $0 }.joined(separator: " · ")
+      let meta = [
+        CatalogFormat.duration(of: c), c["audio_size"] != nil ? String(format: "%.1f MB", Double(c.int("audio_size")) / Double(Units.bytesPerMebibyte)) : nil,
+      ]
+      .compactMap { $0 }.joined(separator: " · ")
       ScrollView {
         VStack(alignment: .leading, spacing: Layout.Spacing.large) {
-          DetailHeader(title: c.text("title") ?? "Episode", imageURL: CatalogFormat.imageURL(c), symbol: "headphones",
-                       lines: [credits, meta].filter { !$0.isEmpty }, description: c.text("description"))
+          DetailHeader(
+            title: c.text("title") ?? "Episode", imageURL: CatalogFormat.imageURL(c), symbol: "headphones",
+            lines: [credits, meta].filter { !$0.isEmpty }, description: c.text("description"))
           HStack {
             if app.inLibrary.contains(id) {
               DownloadedBadge()
@@ -355,11 +376,17 @@ struct ContentDetailView: View {
             } else {
               Button {
                 app.download(contents: [(id, c.text("title") ?? "Episode", CatalogImporter.size(c))], collection: c.obj("collection")?.id("id"))
-              } label: { Label("Download to Library", systemImage: "arrow.down.circle") }
-                .buttonStyle(.borderedProminent)
+              } label: {
+                Label("Download to Library", systemImage: "arrow.down.circle")
+              }
+              .buttonStyle(.borderedProminent)
             }
             if let parent = c.obj("collection"), let pid = parent.id("id") {
-              Button { open(.collection(id: pid)) } label: { Label("Open \(parent.text("title") ?? "Collection")", systemImage: "books.vertical") }
+              Button {
+                open(.collection(id: pid))
+              } label: {
+                Label("Open \(parent.text("title") ?? "Collection")", systemImage: "books.vertical")
+              }
             }
           }
         }
@@ -379,8 +406,9 @@ struct PackView: View {
   var body: some View {
     Loading(key: id, "Loading pack…", load: { [backend = app.backend] in try backend.packPreview(id) }) { pack, _ in
       List {
-        DetailHeader(title: pack.text("title") ?? title ?? "Pack", imageURL: CatalogFormat.imageURL(pack), symbol: "gift",
-                     lines: ["Packs are purchased on the Hello Merlin website."], description: pack.text("description"))
+        DetailHeader(
+          title: pack.text("title") ?? title ?? "Pack", imageURL: CatalogFormat.imageURL(pack), symbol: "gift",
+          lines: ["Packs are purchased on the Hello Merlin website."], description: pack.text("description"))
         Section("Included") {
           ForEach(Array(pack.objs("preview_contents").enumerated()), id: \.offset) { _, c in
             VStack(alignment: .leading) {
@@ -405,28 +433,36 @@ struct PurchasesView: View {
   var body: some View {
     @Bindable var app = app
     NavigationStack(path: $app.purchasesPath) {
-      Loading(key: [app.settingID ?? "", String(app.contentVersion)], "Loading your purchases…",
-              load: { [backend = app.backend] in
-                // No subscription (or a failure there) shouldn't hide the packs.
-                (try backend.ownedPacks(), (try? backend.magazinePurchases()) ?? [])
-              }) { owned, _ in
-        let packs = CatalogSection.unique(owned.0.compactMap { p in
-          p.id("id").map { id in
-            let count = app.packEpisodes[id]?.count ?? 0
-            return CatalogItem(kind: .ownedPack, itemID: id, title: p.text("title") ?? "Pack", subtitle: count > 0 ? "\(count) ép." : nil,
-                               imageURL: CatalogFormat.imageURL(p), episodeCount: count)
-          }
-        })
+      Loading(
+        key: [app.settingID ?? "", String(app.contentVersion)], "Loading your purchases…",
+        load: { [backend = app.backend] in
+          // No subscription (or a failure there) shouldn't hide the packs.
+          (try backend.ownedPacks(), (try? backend.magazinePurchases()) ?? [])
+        }
+      ) { owned, _ in
+        let packs = CatalogSection.unique(
+          owned.0.compactMap { p in
+            p.id("id").map { id in
+              let count = app.packEpisodes[id]?.count ?? 0
+              return CatalogItem(
+                kind: .ownedPack, itemID: id, title: p.text("title") ?? "Pack", subtitle: count > 0 ? "\(count) ép." : nil,
+                imageURL: CatalogFormat.imageURL(p), episodeCount: count)
+            }
+          })
         let byMagazine = MagazinePurchases.magazines(owned.1)
         let magazines = byMagazine.map {
-          CatalogItem(kind: .magazine, itemID: $0.name, title: $0.name, subtitle: "\($0.episodes.count) ép.", imageURL: nil,
-                      episodeCount: $0.episodes.count)
+          CatalogItem(
+            kind: .magazine, itemID: $0.name, title: $0.name, subtitle: "\($0.episodes.count) ép.", imageURL: nil,
+            episodeCount: $0.episodes.count)
         }
-        let sections = [CatalogSection(id: 0, title: "Packs (\(packs.count))", items: packs),
-                        CatalogSection(id: 1, title: "Magazines", items: magazines)].filter { !$0.items.isEmpty }
+        let sections = [
+          CatalogSection(id: 0, title: "Packs (\(packs.count))", items: packs),
+          CatalogSection(id: 1, title: "Magazines", items: magazines),
+        ].filter { !$0.items.isEmpty }
         if sections.isEmpty {
-          ContentUnavailableView("No purchases", systemImage: "bag",
-                                 description: Text("Packs bought on the Hello Merlin store and your magazine subscriptions show up here."))
+          ContentUnavailableView(
+            "No purchases", systemImage: "bag",
+            description: Text("Packs bought on the Hello Merlin store and your magazine subscriptions show up here."))
         } else {
           ItemList(sections: sections)
             .task(id: packs.map(\.itemID)) { await app.loadPackEpisodes(packs.map(\.itemID)) }
@@ -451,12 +487,15 @@ struct OwnedPackView: View {
       let episodes = CatalogSection.unique(contents.compactMap(CatalogItem.content))
       let name = pack.text("title") ?? title ?? "Pack"
       let total = contents.reduce(0) { $0 + $1.int("duration") }
-      let meta = [CatalogFormat.ages(contents.first ?? [:]), "\(episodes.count) ép.",
-                  total > 0 ? CatalogFormat.duration(total) : nil].compactMap { $0 }.joined(separator: " · ")
+      let meta = [
+        CatalogFormat.ages(contents.first ?? [:]), "\(episodes.count) ép.",
+        total > 0 ? CatalogFormat.duration(total) : nil,
+      ].compactMap { $0 }.joined(separator: " · ")
       let missing = episodes.filter { !app.inLibrary.contains($0.itemID) }
       ItemList(sections: [CatalogSection(id: 0, title: episodes.isEmpty ? "No episode available" : "Episodes", items: episodes)]) {
-        DetailHeader(title: name, imageURL: CatalogFormat.imageURL(pack), symbol: "bag",
-                     lines: [meta].filter { !$0.isEmpty }, description: pack.text("description"))
+        DetailHeader(
+          title: name, imageURL: CatalogFormat.imageURL(pack), symbol: "bag",
+          lines: [meta].filter { !$0.isEmpty }, description: pack.text("description"))
       }
       .onAppear { app.learnPack(id, contents: contents) }
       .toolbar {
@@ -470,8 +509,9 @@ struct OwnedPackView: View {
               // Each episode goes to its collection's folder.
               app.download(contents: missing.map { ($0.itemID, $0.title, $0.size) })
             } label: {
-              Label(missing.count < episodes.count ? "Download \(missing.count) Remaining Episode(s)" : "Download All Episodes",
-                    systemImage: "arrow.down.square")
+              Label(
+                missing.count < episodes.count ? "Download \(missing.count) Remaining Episode(s)" : "Download All Episodes",
+                systemImage: "arrow.down.square")
             }
             .help("Download the episodes of this pack that aren't in your library yet")
             .disabled(episodes.isEmpty || missing.allSatisfy { app.tasks.catalogIDs.contains($0.itemID) })
@@ -490,23 +530,27 @@ struct MagazineView: View {
   @Environment(AppModel.self) private var app
 
   var body: some View {
-    Loading(key: [name, String(app.contentVersion)], "Loading issues…",
-            load: { [backend = app.backend, have = app.inLibrary] in
-              let items = try backend.magazinePurchases()
-              // Of an episode listed twice: the copy already downloaded, else the downloadable one.
-              return MagazinePurchases.episodes(items, magazine: name) { ids in
-                ids.first(where: have.contains)
-                  ?? ids.first(where: { (try? backend.content($0))?.flag("downloadable") == true })
-                  ?? ids[0]
-              }
-            }) { episodes, _ in
-      let items = CatalogSection.unique(episodes.map {
-        CatalogItem(kind: .content, itemID: $0.id, title: $0.title, subtitle: nil, imageURL: nil)
-      })
+    Loading(
+      key: [name, String(app.contentVersion)], "Loading issues…",
+      load: { [backend = app.backend, have = app.inLibrary] in
+        let items = try backend.magazinePurchases()
+        // Of an episode listed twice: the copy already downloaded, else the downloadable one.
+        return MagazinePurchases.episodes(items, magazine: name) { ids in
+          ids.first(where: have.contains)
+            ?? ids.first(where: { (try? backend.content($0))?.flag("downloadable") == true })
+            ?? ids[0]
+        }
+      }
+    ) { episodes, _ in
+      let items = CatalogSection.unique(
+        episodes.map {
+          CatalogItem(kind: .content, itemID: $0.id, title: $0.title, subtitle: nil, imageURL: nil)
+        })
       let missing = items.filter { !app.inLibrary.contains($0.itemID) }
       ItemList(sections: [CatalogSection(id: 0, title: items.isEmpty ? "No issue" : "\(items.count) episode(s)", items: items)]) {
-        DetailHeader(title: name, imageURL: nil, symbol: "newspaper",
-                     lines: ["Issues of your subscription. Merlin hands out their audio through a speaker's sync."], description: nil)
+        DetailHeader(
+          title: name, imageURL: nil, symbol: "newspaper",
+          lines: ["Issues of your subscription. Merlin hands out their audio through a speaker's sync."], description: nil)
       }
       .toolbar {
         ToolbarItem {
@@ -518,8 +562,9 @@ struct MagazineView: View {
             Button {
               app.download(contents: missing.map { ($0.itemID, $0.title, $0.size) })
             } label: {
-              Label(missing.count < items.count ? "Download \(missing.count) Remaining Episode(s)" : "Download All Episodes",
-                    systemImage: "arrow.down.square")
+              Label(
+                missing.count < items.count ? "Download \(missing.count) Remaining Episode(s)" : "Download All Episodes",
+                systemImage: "arrow.down.square")
             }
             .help("Download the episodes that aren't in your library yet")
             .disabled(items.isEmpty || missing.allSatisfy { app.tasks.catalogIDs.contains($0.itemID) })

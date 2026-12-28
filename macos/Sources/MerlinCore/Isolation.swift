@@ -88,9 +88,11 @@ public final class Isolation: TrafficFilter, Sendable {
     set { state.withLock { $0.out = newValue } }
   }
 
-  public init(statePath: URL, interface: String? = nil, speakerIP: String = Speaker.defaultHost, port: Int = Speaker.defaultPort,
-              subnet: String = "192.168.4.0/24", pfctl: String = "/sbin/pfctl",
-              launcher: PrivilegedLauncher = AdminPromptLauncher(), out: (@Sendable (String) -> Void)? = nil) {
+  public init(
+    statePath: URL, interface: String? = nil, speakerIP: String = Speaker.defaultHost, port: Int = Speaker.defaultPort,
+    subnet: String = "192.168.4.0/24", pfctl: String = "/sbin/pfctl",
+    launcher: PrivilegedLauncher = AdminPromptLauncher(), out: (@Sendable (String) -> Void)? = nil
+  ) {
     self.statePath = statePath
     state = OSAllocatedUnfairLock(initialState: State(interface: interface, out: out))
     self.speakerIP = speakerIP
@@ -266,7 +268,8 @@ public struct AdminPromptLauncher: PrivilegedLauncher {
 
   public func launch(script: String, args: [String]) throws {
     // Backgrounded with every stream redirected, so `do shell script` returns at once.
-    let command = (["/bin/sh", "-c", script, "merlin-isolation"] + args).map(Self.shellQuote).joined(separator: " ")
+    let command =
+      (["/bin/sh", "-c", script, "merlin-isolation"] + args).map(Self.shellQuote).joined(separator: " ")
       + " </dev/null >/dev/null 2>&1 &"
     let prompt = "Merlin needs your permission to keep this Mac's other network traffic away from the speaker during transfers."
     let source = "do shell script \(Self.appleScriptString(command)) with prompt \(Self.appleScriptString(prompt)) with administrator privileges"

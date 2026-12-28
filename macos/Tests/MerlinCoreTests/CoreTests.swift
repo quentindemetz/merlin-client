@@ -122,8 +122,9 @@ import Testing
   }
 
   @Test func freeTextScrubbing() {
-    #expect(Redact.scrub("user kid@example.com got Bearer abc.def and eyJhbGciOi.eyJzdWIiOi.sig")
-      == "user [EMAIL] got Bearer [REDACTED] and [JWT]")
+    #expect(
+      Redact.scrub("user kid@example.com got Bearer abc.def and eyJhbGciOi.eyJzdWIiOi.sig")
+        == "user [EMAIL] got Bearer [REDACTED] and [JWT]")
   }
 
   @Test func truncatedJSONStillRedactsKnownKeys() {
@@ -134,12 +135,15 @@ import Testing
   }
 
   @Test func formAndURL() {
-    let form = Redact.body(Data("grant_type=refresh_token&refresh_token=xyz&client_id=app".utf8),
-                           contentType: "application/x-www-form-urlencoded") as! JSONObject
+    let form =
+      Redact.body(
+        Data("grant_type=refresh_token&refresh_token=xyz&client_id=app".utf8),
+        contentType: "application/x-www-form-urlencoded") as! JSONObject
     #expect(form["refresh_token"] as? String == "[REDACTED]")
     #expect(form["client_id"] as? String == "app")
-    #expect(Redact.url("https://cdn/x.mp3?X-Amz-Signature=abc&w=1").contains("X-Amz-Signature=%5BREDACTED%5D&w=1")
-      || Redact.url("https://cdn/x.mp3?X-Amz-Signature=abc&w=1").contains("X-Amz-Signature=[REDACTED]&w=1"))
+    #expect(
+      Redact.url("https://cdn/x.mp3?X-Amz-Signature=abc&w=1").contains("X-Amz-Signature=%5BREDACTED%5D&w=1")
+        || Redact.url("https://cdn/x.mp3?X-Amz-Signature=abc&w=1").contains("X-Amz-Signature=[REDACTED]&w=1"))
     #expect(Redact.url("https://h/u/kid@example.com/x") == "https://h/u/[EMAIL]/x")
   }
 
@@ -323,12 +327,13 @@ struct ShellLauncher: PrivilegedLauncher {
   }
 
   @Test func rulesOnlyLetTheTransferAndDHCPOutOfTheSpeakerSubnet() {
-    #expect(iso.rules == """
-    pass out quick on en0 proto tcp from 192.168.4.0/24 to 192.168.4.1 port 50000
-    pass out quick on en0 proto udp from any port 68 to any port 67
-    block out quick on en0 from 192.168.4.0/24 to any
+    #expect(
+      iso.rules == """
+        pass out quick on en0 proto tcp from 192.168.4.0/24 to 192.168.4.1 port 50000
+        pass out quick on en0 proto udp from any port 68 to any port 67
+        block out quick on en0 from 192.168.4.0/24 to any
 
-    """)
+        """)
   }
 
   /// One authorization (one password prompt) serves every sync of the session.

@@ -37,33 +37,36 @@ final class MemoryStore: ObjectStore, Sendable {
 
 @Suite struct SigV4Tests {
   let credentials = AWSCredentials(accessKeyID: "AKIAIOSFODNN7EXAMPLE", secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")
-  let date = Date(timeIntervalSince1970: 1_369_353_600)  // 2013-05-24T00:00:00Z
+  let date = Date(timeIntervalSince1970: 1_369_353_600) // 2013-05-24T00:00:00Z
 
   /// The GET Object example of the S3 SigV4 documentation.
   @Test func signsLikeTheDocumentation() throws {
     var req = URLRequest(url: URL(string: "https://examplebucket.s3.amazonaws.com/test.txt")!)
     req.setValue("bytes=0-9", forHTTPHeaderField: "Range")
     try SigV4.sign(&req, credentials: credentials, region: "us-east-1", payloadHash: SigV4.emptyHash, date: date)
-    #expect(req.value(forHTTPHeaderField: "Authorization") == """
-      AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, \
-      SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, \
-      Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41
-      """)
+    #expect(
+      req.value(forHTTPHeaderField: "Authorization") == """
+        AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, \
+        SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, \
+        Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41
+        """)
   }
 
   /// The GET Bucket (list objects) example: the query is signed too.
   @Test func signsTheQuery() throws {
     var req = URLRequest(url: URL(string: "https://examplebucket.s3.amazonaws.com/?max-keys=2&prefix=J")!)
     try SigV4.sign(&req, credentials: credentials, region: "us-east-1", payloadHash: SigV4.emptyHash, date: date)
-    #expect(req.value(forHTTPHeaderField: "Authorization")?.hasSuffix(
-      "Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7") == true)
+    #expect(
+      req.value(forHTTPHeaderField: "Authorization")?.hasSuffix(
+        "Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7") == true)
   }
 
   @Test func buildsURLs() throws {
     let s3 = S3Client(bucket: "my-backup", region: "eu-west-1", credentials: credentials)
     #expect(try s3.url("files/a b.mp3").absoluteString == "https://my-backup.s3.eu-west-1.amazonaws.com/files/a%20b.mp3")
-    #expect(try s3.url("", query: [("prefix", "files/"), ("list-type", "2")]).absoluteString
-      == "https://my-backup.s3.eu-west-1.amazonaws.com/?list-type=2&prefix=files%2F")
+    #expect(
+      try s3.url("", query: [("prefix", "files/"), ("list-type", "2")]).absoluteString
+        == "https://my-backup.s3.eu-west-1.amazonaws.com/?list-type=2&prefix=files%2F")
     let dotted = S3Client(bucket: "my.backup", region: "eu-west-1", credentials: credentials)
     #expect(try dotted.url("x.jpg").absoluteString == "https://s3.eu-west-1.amazonaws.com/my.backup/x.jpg")
   }
@@ -187,8 +190,9 @@ final class MemoryStore: ObjectStore, Sendable {
 
   @Test(.enabled(if: env["MERLIN_S3_TEST_BUCKET"] != nil)) func backsUpAndRestoresThroughS3() throws {
     let e = Self.env
-    let s3 = S3Client(bucket: e["MERLIN_S3_TEST_BUCKET"]!, region: e["AWS_REGION"] ?? "eu-west-1",
-                      credentials: AWSCredentials(accessKeyID: e["AWS_ACCESS_KEY_ID"]!, secretAccessKey: e["AWS_SECRET_ACCESS_KEY"]!))
+    let s3 = S3Client(
+      bucket: e["MERLIN_S3_TEST_BUCKET"]!, region: e["AWS_REGION"] ?? "eu-west-1",
+      credentials: AWSCredentials(accessKeyID: e["AWS_ACCESS_KEY_ID"]!, secretAccessKey: e["AWS_SECRET_ACCESS_KEY"]!))
     let prefix = "integration-test/"
     defer { for o in (try? s3.list(prefix: prefix, cancel: nil)) ?? [] { try? s3.delete(o.key, cancel: nil) } }
     let lib = try MediaLibrary(root: dir.appendingPathComponent("Library"))

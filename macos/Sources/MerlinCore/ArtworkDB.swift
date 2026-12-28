@@ -62,7 +62,8 @@ public struct ArtworkFormat: Hashable, Sendable {
   static func fromSysInfoExtended(_ list: [[String: Any]]) -> [ArtworkFormat] {
     list.compactMap { d in
       guard (d["PixelFormat"] as? String)?.uppercased() == rgb565LittleEndian,
-            let id = d["FormatId"] as? Int, let w = d["RenderWidth"] as? Int, let h = d["RenderHeight"] as? Int else { return nil }
+        let id = d["FormatId"] as? Int, let w = d["RenderWidth"] as? Int, let h = d["RenderHeight"] as? Int
+      else { return nil }
       let align = (d["RowBytesAlignment"] as? Int) ?? ((d["AlignRowBytes"] as? Bool) == true ? defaultRowAlignment : 0)
       return ArtworkFormat(id: id, width: w, height: h, rowAlignment: align)
     }
@@ -109,10 +110,13 @@ enum CoverRenderer {
 
     var rgba = [UInt8](repeating: 0, count: sw * sh * RGBA.bytesPerPixel)
     let drawn: Bool = rgba.withUnsafeMutableBytes { buf in
-      guard let ctx = CGContext(data: buf.baseAddress, width: sw, height: sh, bitsPerComponent: RGBA.bitsPerComponent,
-                                bytesPerRow: sw * RGBA.bytesPerPixel,
-                                space: CGColorSpaceCreateDeviceRGB(),
-                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+      guard
+        let ctx = CGContext(
+          data: buf.baseAddress, width: sw, height: sh, bitsPerComponent: RGBA.bitsPerComponent,
+          bytesPerRow: sw * RGBA.bytesPerPixel,
+          space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+      else { return false }
       ctx.interpolationQuality = .high
       ctx.draw(image, in: CGRect(x: 0, y: 0, width: sw, height: sh))
       return true
@@ -205,7 +209,7 @@ final class ArtworkDB {
     w.u32(Layout.MHFD.unknown2)
     w.u32(sections.count)
     w.u32(0)
-    w.u32(0)          // next id
+    w.u32(0) // next id
     w.u64(0); w.u64(0)
     w.u8(Layout.MHFD.unknown0x30)
     w.pad(to: Layout.MHFD.header)
@@ -238,7 +242,8 @@ final class ArtworkDB {
       let end = start + Int(Bytes.u32(p, o + Layout.MHOD.nameLength))
       guard end <= p.count else { return nil }
       let raw = Array(p[start..<end])
-      let name = p[o + Layout.MHOD.nameEncoding] == Layout.MHOD.utf16
+      let name =
+        p[o + Layout.MHOD.nameEncoding] == Layout.MHOD.utf16
         ? MerlinCore.MHOD.string(utf16: raw) : String(decoding: raw, as: UTF8.self)
       return name.split(separator: ":").last.map(String.init)
     }
@@ -300,14 +305,16 @@ final class ArtworkDB {
   }
 
   /// write_mhii: one image, one location mhod per thumbnail.
-  static func mhii(imageID: UInt32, songID: UInt64, originalSize: Int,
-                   thumbs: [(Thumbnail, file: String, offset: Int)]) -> Atom {
+  static func mhii(
+    imageID: UInt32, songID: UInt64, originalSize: Int,
+    thumbs: [(Thumbnail, file: String, offset: Int)]
+  ) -> Atom {
     var w = ByteWriter()
     w.tag("mhii"); w.u32(Layout.MHII.header); w.u32(0); w.u32(thumbs.count)
     w.u32(imageID)
     w.u64(songID)
     w.u32(0); w.u32(0); w.u32(0) // unknown4, rating, unknown6
-    w.u32(0); w.u32(0)           // dates
+    w.u32(0); w.u32(0) // dates
     w.u32(UInt32(clamping: originalSize))
     w.pad(to: Layout.MHII.header)
     let mhods = thumbs.map { location($0.0, file: $0.file, offset: $0.offset) }

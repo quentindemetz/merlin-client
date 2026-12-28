@@ -59,13 +59,16 @@ final class BackupModel {
     guard let secret = secret ?? (settings.accessKeyID == self.settings.accessKeyID ? self.secret : BackupKeychain.secret(for: settings.accessKeyID)) else {
       throw MerlinError("the backup's secret access key isn't in the Keychain: enter it in Merlin › Settings…")
     }
-    let store = S3Client(bucket: settings.bucket, region: settings.region,
-                         credentials: AWSCredentials(accessKeyID: settings.accessKeyID, secretAccessKey: secret))
+    let store = S3Client(
+      bucket: settings.bucket, region: settings.region,
+      credentials: AWSCredentials(accessKeyID: settings.accessKeyID, secretAccessKey: secret))
     let config = app?.config ?? Config()
-    return LibraryBackup(store: store, prefix: settings.normalizedPrefix, indexDir: config.cacheDir.appendingPathComponent("backup"),
-                         cancel: cancel, onProgress: { p in
-      Task { @MainActor in if self.running != nil { self.progress = p } }
-    })
+    return LibraryBackup(
+      store: store, prefix: settings.normalizedPrefix, indexDir: config.cacheDir.appendingPathComponent("backup"),
+      cancel: cancel,
+      onProgress: { p in
+        Task { @MainActor in if self.running != nil { self.progress = p } }
+      })
   }
 
   /// Checks the settings against the bucket; returns what it holds.

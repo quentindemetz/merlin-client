@@ -159,16 +159,23 @@ final class LibraryTasks {
         currentExpected = job.expected
         let jobID = job.id
         let result = await inBackground { () -> Result<Outcome, Error> in
-          Result { try Self.perform(job.work, library: library, backend: backend, speakers: speakers, cancel: cancel,
-                                    say: { msg in Task { @MainActor in self.detail = msg } },
-                                    expect: { n in Task { @MainActor in
-                                      if self.current?.id == jobID, n > 0 { self.currentExpected = n }
-                                    } },
-                                    bytes: { received, end in Task { @MainActor in
-                                      guard self.current?.id == jobID else { return }
-                                      self.currentReceived = received
-                                      self.currentExpected = max(self.currentExpected, end)
-                                    } }) }
+          Result {
+            try Self.perform(
+              job.work, library: library, backend: backend, speakers: speakers, cancel: cancel,
+              say: { msg in Task { @MainActor in self.detail = msg } },
+              expect: { n in
+                Task { @MainActor in
+                  if self.current?.id == jobID, n > 0 { self.currentExpected = n }
+                }
+              },
+              bytes: { received, end in
+                Task { @MainActor in
+                  guard self.current?.id == jobID else { return }
+                  self.currentReceived = received
+                  self.currentExpected = max(self.currentExpected, end)
+                }
+              })
+          }
         }
         let moved = max(currentExpected, currentReceived)
         bytesDone += moved
@@ -198,10 +205,12 @@ final class LibraryTasks {
   }
 
   /// Blocking work, off the main thread.
-  nonisolated private static func perform(_ work: Work, library: MediaLibrary, backend: Backend, speakers: [PurchaseImporter.Speaker],
-                                          cancel: CancelToken,
-                                          say: @escaping (String) -> Void, expect: @escaping (Int64) -> Void,
-                                          bytes: @escaping (Int64, Int64) -> Void) throws -> Outcome {
+  nonisolated private static func perform(
+    _ work: Work, library: MediaLibrary, backend: Backend, speakers: [PurchaseImporter.Speaker],
+    cancel: CancelToken,
+    say: @escaping (String) -> Void, expect: @escaping (Int64) -> Void,
+    bytes: @escaping (Int64, Int64) -> Void
+  ) throws -> Outcome {
     let importer = CatalogImporter(library: library, source: backend, cancel: cancel, say: say)
     importer.onExpect = expect
     importer.onBytes = bytes
@@ -211,15 +220,20 @@ final class LibraryTasks {
       purchases.onExpect = expect
       purchases.onBytes = bytes
       let s = try purchases.fetch(items, on: speakers)
-      if !s.failed.isEmpty { throw MerlinError("\(s.added) added, \(s.failed.count) couldn't be downloaded: \(s.failed.prefix(NamesListed.failures).joined(separator: ", "))") }
+      if !s.failed.isEmpty {
+        throw MerlinError("\(s.added) added, \(s.failed.count) couldn't be downloaded: \(s.failed.prefix(NamesListed.failures).joined(separator: ", "))")
+      }
       return s
     }
     switch work {
     case .content(let id, let collection):
       let c = try backend.content(id)
       if CatalogFormat.isLocked(c) {
-        _ = try protected([SpeakerPurchase(id: id, title: c.text("title") ?? "Épisode", collectionID: collection ?? c.obj("collection")?.id("id"),
-                                           size: CatalogImporter.size(c))])
+        _ = try protected([
+          SpeakerPurchase(
+            id: id, title: c.text("title") ?? "Épisode", collectionID: collection ?? c.obj("collection")?.id("id"),
+            size: CatalogImporter.size(c))
+        ])
         return Outcome()
       }
       let folder = try collection.map { try importer.folder(collectionID: $0).id }
@@ -228,7 +242,9 @@ final class LibraryTasks {
     case .collection(let id):
       let s = try importer.importCollection(id)
       if !s.locked.isEmpty { _ = try protected(s.locked) }
-      if !s.failed.isEmpty { throw MerlinError("\(s.failed.count) episode(s) couldn't be downloaded: \(s.failed.prefix(NamesListed.failures).joined(separator: ", "))") }
+      if !s.failed.isEmpty {
+        throw MerlinError("\(s.failed.count) episode(s) couldn't be downloaded: \(s.failed.prefix(NamesListed.failures).joined(separator: ", "))")
+      }
       return Outcome()
     case .file(let url, let destination):
       try cancel.check()

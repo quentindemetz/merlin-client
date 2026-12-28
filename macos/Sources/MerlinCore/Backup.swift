@@ -36,10 +36,12 @@ public struct BackupSettings: Equatable, Sendable {
   }
 
   public func save(_ config: Config) {
-    config.saveSettings(["backup": [
-      "bucket": bucket.trimmingCharacters(in: .whitespaces), "region": region.trimmingCharacters(in: .whitespaces),
-      "prefix": prefix, "access_key_id": accessKeyID.trimmingCharacters(in: .whitespaces), "automatic": automatic,
-    ] as JSONObject])
+    config.saveSettings([
+      "backup": [
+        "bucket": bucket.trimmingCharacters(in: .whitespaces), "region": region.trimmingCharacters(in: .whitespaces),
+        "prefix": prefix, "access_key_id": accessKeyID.trimmingCharacters(in: .whitespaces), "automatic": automatic,
+      ] as JSONObject
+    ])
   }
 }
 
@@ -49,17 +51,21 @@ public enum BackupKeychain {
   public static let service = "Merlin S3 Backup"
 
   public static func secret(for accessKeyID: String) -> String? {
-    let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                kSecAttrAccount as String: accessKeyID, kSecReturnData as String: true,
-                                kSecMatchLimit as String: kSecMatchLimitOne]
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+      kSecAttrAccount as String: accessKeyID, kSecReturnData as String: true,
+      kSecMatchLimit as String: kSecMatchLimitOne,
+    ]
     var item: CFTypeRef?
     guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
     return String(data: data, encoding: .utf8)
   }
 
   public static func setSecret(_ secret: String, for accessKeyID: String) throws {
-    let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                               kSecAttrAccount as String: accessKeyID]
+    let base: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+      kSecAttrAccount as String: accessKeyID,
+    ]
     SecItemDelete(base as CFDictionary)
     var add = base
     add[kSecValueData as String] = Data(secret.utf8)
@@ -135,8 +141,10 @@ public final class LibraryBackup: Sendable {
   private let onProgress: (@Sendable (Progress) -> Void)?
 
   /// indexDir: where the MD5s of local files are cached between runs.
-  public init(store: ObjectStore, prefix: String = "", indexDir: URL, cancel: CancelToken? = nil,
-              onProgress: (@Sendable (Progress) -> Void)? = nil) {
+  public init(
+    store: ObjectStore, prefix: String = "", indexDir: URL, cancel: CancelToken? = nil,
+    onProgress: (@Sendable (Progress) -> Void)? = nil
+  ) {
     self.store = store
     self.prefix = prefix
     self.indexDir = indexDir
@@ -188,8 +196,10 @@ public final class LibraryBackup: Sendable {
     for file in todo {
       try cancel.check()
       let base = progress.bytesDone
-      try store.put(library.url(file.name), key: filesPrefix + file.name, md5: file.md5, contentType: Self.contentType(file.name),
-                    cancel: cancel) { sent in
+      try store.put(
+        library.url(file.name), key: filesPrefix + file.name, md5: file.md5, contentType: Self.contentType(file.name),
+        cancel: cancel
+      ) { sent in
         var p = progress
         p.bytesDone = base + min(sent, file.size)
         self.onProgress?(p)
@@ -203,14 +213,17 @@ public final class LibraryBackup: Sendable {
 
     progress.phase = .finishing
     onProgress?(progress)
-    try store.put(snapshot, key: prefix + Self.databaseKey, md5: try Index.hash(snapshot), contentType: "application/vnd.sqlite3",
-                  cancel: cancel, progress: nil)
-    let manifest = Manifest(libraryID: id, date: Date(), folders: contents.folders, tracks: contents.tracks,
-                            files: summary.files, bytes: summary.bytes)
+    try store.put(
+      snapshot, key: prefix + Self.databaseKey, md5: try Index.hash(snapshot), contentType: "application/vnd.sqlite3",
+      cancel: cancel, progress: nil)
+    let manifest = Manifest(
+      libraryID: id, date: Date(), folders: contents.folders, tracks: contents.tracks,
+      files: summary.files, bytes: summary.bytes)
     let manifestFile = tmp.appendingPathComponent(Self.manifestKey)
     try Self.encoder.encode(manifest).write(to: manifestFile)
-    try store.put(manifestFile, key: prefix + Self.manifestKey, md5: try Index.hash(manifestFile), contentType: "application/json",
-                  cancel: cancel, progress: nil)
+    try store.put(
+      manifestFile, key: prefix + Self.manifestKey, md5: try Index.hash(manifestFile), contentType: "application/json",
+      cancel: cancel, progress: nil)
 
     // Only now that the new database is up: drop what it no longer refers to.
     let kept = Set(contents.files.map { filesPrefix + $0 })
@@ -346,7 +359,8 @@ public final class LibraryBackup: Sendable {
 
     static func stat(_ url: URL) -> (size: Int64, mtime: Double)? {
       guard let a = try? FileManager.default.attributesOfItem(atPath: url.path),
-            (a[.type] as? FileAttributeType) == .typeRegular else { return nil }
+        (a[.type] as? FileAttributeType) == .typeRegular
+      else { return nil }
       return ((a[.size] as? NSNumber)?.int64Value ?? 0, (a[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)
     }
 

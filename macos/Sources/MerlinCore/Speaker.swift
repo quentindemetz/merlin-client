@@ -9,8 +9,10 @@ public struct SpeakerOptions: Sendable {
   public var ackTimeout: Double
   public var cancel: CancelToken?
 
-  public init(host: String = Speaker.defaultHost, port: Int = Speaker.defaultPort,
-              logger: (@Sendable (String) -> Void)? = nil, ackTimeout: Double = Speaker.ackTimeout, cancel: CancelToken? = nil) {
+  public init(
+    host: String = Speaker.defaultHost, port: Int = Speaker.defaultPort,
+    logger: (@Sendable (String) -> Void)? = nil, ackTimeout: Double = Speaker.ackTimeout, cancel: CancelToken? = nil
+  ) {
     self.host = host
     self.port = port
     self.logger = logger
@@ -124,9 +126,10 @@ public final class Speaker {
 
   public func info() throws -> SpeakerInfo {
     let battery = try batteryState()
-    return SpeakerInfo(firmwareVersion: try firmwareVersion(), macAddress: try macAddress(),
-                       batteryLevel: battery.level, charging: battery.charging,
-                       totalSize: try totalSize(), availableSpace: try availableSpace(), date: try date())
+    return SpeakerInfo(
+      firmwareVersion: try firmwareVersion(), macAddress: try macAddress(),
+      batteryLevel: battery.level, charging: battery.charging,
+      totalSize: try totalSize(), availableSpace: try availableSpace(), date: try date())
   }
 
   // MARK: Settings
@@ -218,8 +221,10 @@ public final class Speaker {
   /// Uploads data under filename (skipped by the speaker when it already
   /// holds the same name and SHA-256). `timeout` bounds the final
   /// acknowledgement once all bytes are sent (the speaker verifies the hash).
-  public func upload(_ filename: String, _ data: Data, timeout: Double? = nil,
-                     progress: ((Int, Int) -> Void)? = nil) throws -> UploadResult {
+  public func upload(
+    _ filename: String, _ data: Data, timeout: Double? = nil,
+    progress: ((Int, Int) -> Void)? = nil
+  ) throws -> UploadResult {
     let name = Array(filename.utf8)
     guard name.count <= Self.maxNameLength else { throw MerlinError("filename too long") }
     let header = [UInt8(name.count)] + name + le32(UInt32(data.count)) + Array(SHA256.hash(data: data))
@@ -259,8 +264,9 @@ public final class Speaker {
     let local = hex(SHA256.hash(data: data))
     if remote.holds(sha256: local, size: data.count) { return .alreadyPresent }
     if remote.found {
-      log("   \(filename) differs on the speaker: speaker sha=\(remote.sha256 ?? "none") size=\(remote.size.map(String.init) ?? "?"), "
-        + "local sha=\(local) size=\(data.count) (raw reply \(remote.raw))")
+      log(
+        "   \(filename) differs on the speaker: speaker sha=\(remote.sha256 ?? "none") size=\(remote.size.map(String.init) ?? "?"), "
+          + "local sha=\(local) size=\(data.count) (raw reply \(remote.raw))")
     }
     return try upload(filename, data, progress: progress)
   }

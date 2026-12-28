@@ -85,8 +85,9 @@ public enum SigV4 {
       key = SymmetricKey(data: Data(HMAC<SHA256>.authenticationCode(for: Data(part.utf8), using: key)))
     }
     let signature = hex(HMAC<SHA256>.authenticationCode(for: Data(toSign.utf8), using: key))
-    req.setValue("AWS4-HMAC-SHA256 Credential=\(credentials.accessKeyID)/\(scope), SignedHeaders=\(signed), Signature=\(signature)",
-                 forHTTPHeaderField: "Authorization")
+    req.setValue(
+      "AWS4-HMAC-SHA256 Credential=\(credentials.accessKeyID)/\(scope), SignedHeaders=\(signed), Signature=\(signature)",
+      forHTTPHeaderField: "Authorization")
   }
 
   static func timestamp(_ date: Date) -> String {
@@ -174,8 +175,10 @@ public final class S3Client: ObjectStore, Sendable {
     return url
   }
 
-  private func request(_ method: String, _ key: String, query: [(String, String)] = [], headers: [String: String] = [:],
-                       payloadHash: String = SigV4.emptyHash) throws -> URLRequest {
+  private func request(
+    _ method: String, _ key: String, query: [(String, String)] = [], headers: [String: String] = [:],
+    payloadHash: String = SigV4.emptyHash
+  ) throws -> URLRequest {
     var req = URLRequest(url: try url(key, query: query))
     req.httpMethod = method
     for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
@@ -201,8 +204,9 @@ public final class S3Client: ObjectStore, Sendable {
     let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int64) ?? 0
     guard size < Self.maxUploadSize else { throw MerlinError("\(file.lastPathComponent) is over 5 GB, too big for a single upload") }
     try retrying(cancel) {
-      let req = try self.request("PUT", key, headers: ["Content-MD5": md5.base64EncodedString(), "Content-Type": contentType],
-                             payloadHash: "UNSIGNED-PAYLOAD")
+      let req = try self.request(
+        "PUT", key, headers: ["Content-MD5": md5.base64EncodedString(), "Content-Type": contentType],
+        payloadHash: "UNSIGNED-PAYLOAD")
       let box = ResultBox<(Data, URLResponse)>()
       let task = self.session.uploadTask(with: req, fromFile: file) { data, res, err in
         box.set(received(data, res, err))
@@ -348,7 +352,9 @@ enum ErrorParser {
   private final class Delegate: NSObject, XMLParserDelegate {
     var fields: [String: String] = [:]
     private var text = ""
-    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String] = [:]) { text = "" }
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String] = [:]) {
+      text = ""
+    }
     func parser(_ parser: XMLParser, foundCharacters string: String) { text += string }
     func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) { fields[name] = text }
   }

@@ -54,8 +54,10 @@ public final class Backend: SyncBackend, Sendable {
   private let apiBase: URL
   private let tokenURL: URL
 
-  public init(tokenStore: TokenStore, settingID: String? = nil, httpLog: HttpLog? = nil,
-              apiBase: URL = Backend.apiBase, tokenURL: URL = Backend.tokenURL) {
+  public init(
+    tokenStore: TokenStore, settingID: String? = nil, httpLog: HttpLog? = nil,
+    apiBase: URL = Backend.apiBase, tokenURL: URL = Backend.tokenURL
+  ) {
     self.tokenStore = tokenStore
     state = OSAllocatedUnfairLock(initialState: State(tokens: tokenStore.load(), settingID: settingID))
     self.httpLog = httpLog
@@ -249,7 +251,8 @@ public final class Backend: SyncBackend, Sendable {
       return try api(verb, path, body, setting: setting, retried: true)
     }
     guard HTTPStatus.isSuccess(res.statusCode) else {
-      throw BackendError("\(verb) \(path) -> HTTP \(res.statusCode): \(String(decoding: data.prefix(Self.errorExcerpt), as: UTF8.self))", status: res.statusCode)
+      throw BackendError(
+        "\(verb) \(path) -> HTTP \(res.statusCode): \(String(decoding: data.prefix(Self.errorExcerpt), as: UTF8.self))", status: res.statusCode)
     }
     let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     return text.isEmpty ? nil : try JSON.parse(data)
@@ -289,9 +292,10 @@ public final class Backend: SyncBackend, Sendable {
     var fields = ["client_id": "app"]
     for (k, v) in form { fields[k] = v }
     let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._*"))
-    req.httpBody = Data(fields.sorted { $0.key < $1.key }.map { k, v in
-      "\(k)=\(v.addingPercentEncoding(withAllowedCharacters: allowed) ?? v)"
-    }.joined(separator: "&").utf8)
+    req.httpBody = Data(
+      fields.sorted { $0.key < $1.key }.map { k, v in
+        "\(k)=\(v.addingPercentEncoding(withAllowedCharacters: allowed) ?? v)"
+      }.joined(separator: "&").utf8)
     let (res, data) = try perform(req, cancel: nil)
     guard HTTPStatus.isSuccess(res.statusCode) else {
       let detail = ((try? JSON.parse(data)) as? JSONObject)?.str("error_description") ?? String(decoding: data.prefix(Self.loginErrorExcerpt), as: UTF8.self)
@@ -321,7 +325,9 @@ public final class Backend: SyncBackend, Sendable {
     let valid = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:/?#[]@!$&'()*+,;=%".unicodeScalars)
     var out = ""
     for u in url.unicodeScalars {
-      if valid.contains(u) { out.unicodeScalars.append(u) } else {
+      if valid.contains(u) {
+        out.unicodeScalars.append(u)
+      } else {
         for b in String(u).utf8 { out += String(format: "%%%02X", b) }
       }
     }
@@ -364,8 +370,11 @@ public final class Backend: SyncBackend, Sendable {
   /// Non-HTTP answers (file:// URLs, used to try the app with canned data) count as 200.
   static func http(_ response: URLResponse) throws -> HTTPURLResponse {
     if let http = response as? HTTPURLResponse { return http }
-    guard let made = HTTPURLResponse(url: response.url ?? apiBase, statusCode: HTTPStatus.ok, httpVersion: nil,
-                         headerFields: ["Content-Type": response.mimeType ?? "application/octet-stream"]) else {
+    guard
+      let made = HTTPURLResponse(
+        url: response.url ?? apiBase, statusCode: HTTPStatus.ok, httpVersion: nil,
+        headerFields: ["Content-Type": response.mimeType ?? "application/octet-stream"])
+    else {
       throw URLError(.badServerResponse)
     }
     return made

@@ -131,8 +131,10 @@ final class SyncTests {
         ["type": "image", "url": "https://cdn/u1.jpg", "filename": "u1.jpg", "title": "Contes"],
       ] as [JSONObject],
       "playlistText": playlist,
-      "time_slot": ["weekDayActive": true, "weekDayStart": "07:30", "weekDayStop": "19:45",
-                    "weekEndActive": false, "weekEndStart": "08:00", "weekEndStop": "20:00"] as JSONObject,
+      "time_slot": [
+        "weekDayActive": true, "weekDayStart": "07:30", "weekDayStop": "19:45",
+        "weekEndActive": false, "weekEndStart": "08:00", "weekEndStop": "20:00",
+      ] as JSONObject,
       "pendingSsid": "Home", "pendingPassword": "pw",
     ]
     backend = StubBackend(plan: plan, contents: ["https://cdn/a1.mp3": audio, "https://cdn/u1.jpg": Data("JPEGDATA".utf8)], net: net)
@@ -151,14 +153,17 @@ final class SyncTests {
     return t
   }
 
-  func sync(out: Captured = Captured(), ackTimeout: Double = Speaker.ackTimeout, port: Int? = nil,
-            logger: (@Sendable (String) -> Void)? = nil,
-            wifi: SyncWifi? = nil, isolation: TrafficFilter? = nil, content: SpeakerPlanContent? = nil, checkAll: Bool = false,
-            onTransferEnd: ((JSONObject) -> Void)? = nil, onProgress: (@Sendable (SyncProgress) -> Void)? = nil,
-            timing: Sync.Timing = SyncTests.fast) -> Sync {
-    Sync(backend: backend, cacheDir: dir, wifi: wifi ?? NoWifi(net),
-         speaker: SpeakerOptions(host: "127.0.0.1", port: port ?? fake.port, logger: logger, ackTimeout: ackTimeout),
-         out: out, isolation: isolation, content: content, checkAll: checkAll, onTransferEnd: onTransferEnd, onProgress: onProgress, timing: timing)
+  func sync(
+    out: Captured = Captured(), ackTimeout: Double = Speaker.ackTimeout, port: Int? = nil,
+    logger: (@Sendable (String) -> Void)? = nil,
+    wifi: SyncWifi? = nil, isolation: TrafficFilter? = nil, content: SpeakerPlanContent? = nil, checkAll: Bool = false,
+    onTransferEnd: ((JSONObject) -> Void)? = nil, onProgress: (@Sendable (SyncProgress) -> Void)? = nil,
+    timing: Sync.Timing = SyncTests.fast
+  ) -> Sync {
+    Sync(
+      backend: backend, cacheDir: dir, wifi: wifi ?? NoWifi(net),
+      speaker: SpeakerOptions(host: "127.0.0.1", port: port ?? fake.port, logger: logger, ackTimeout: ackTimeout),
+      out: out, isolation: isolation, content: content, checkAll: checkAll, onTransferEnd: onTransferEnd, onProgress: onProgress, timing: timing)
   }
 
   var lastReport: JSONObject { backend.reports.last?.1 ?? [:] }
@@ -188,7 +193,12 @@ final class SyncTests {
     let iso = FakeIsolation()
     let wifi = NoWifi(net, events: [])
     var ended = false
-    try sync(wifi: wifi, isolation: iso, onTransferEnd: { _ in ended = true; iso.events.append("transfer_end") }).run()
+    try sync(
+      wifi: wifi, isolation: iso,
+      onTransferEnd: { _ in
+        ended = true; iso.events.append("transfer_end")
+      }
+    ).run()
     #expect(ended)
     #expect(iso.events == ["filter_on", "transfer_end", "filter_off"])
     #expect(wifi.events == ["join", "restore"])
@@ -595,9 +605,10 @@ final class SyncTests {
   @Test func abortIsReportedAsUserAbort() {
     fake.silentUploads = Set(2...100)
     let token = CancelToken()
-    let s = Sync(backend: backend, cacheDir: dir, wifi: NoWifi(net),
-                 speaker: SpeakerOptions(host: "127.0.0.1", port: fake.port, ackTimeout: 5, cancel: token),
-                 out: Captured(), timing: Self.fast)
+    let s = Sync(
+      backend: backend, cacheDir: dir, wifi: NoWifi(net),
+      speaker: SpeakerOptions(host: "127.0.0.1", port: fake.port, ackTimeout: 5, cancel: token),
+      out: Captured(), timing: Self.fast)
     DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { token.cancel() }
     let started = Date()
     #expect(throws: CancellationError.self) { try s.run() }

@@ -114,7 +114,8 @@ public final class MediaLibrary: Sendable {
 
   private func createV1() throws {
     do {
-      try db.exec("""
+      try db.exec(
+        """
         CREATE TABLE IF NOT EXISTS folders (
           id TEXT PRIMARY KEY,
           title TEXT NOT NULL,
@@ -265,10 +266,12 @@ public final class MediaLibrary: Sendable {
 
   /// Merlin collection id -> how many of its episodes are in the library.
   public func merlinCollectionCounts() -> [String: Int] {
-    let rows = (try? db.query("""
-      SELECT f.source_id AS id, COUNT(t.id) AS n FROM folders f JOIN tracks t ON t.folder_id = f.id
-      WHERE f.source = 'merlin' AND f.source_id IS NOT NULL AND t.source = 'merlin' GROUP BY f.source_id
-      """)) ?? []
+    let rows =
+      (try? db.query(
+        """
+        SELECT f.source_id AS id, COUNT(t.id) AS n FROM folders f JOIN tracks t ON t.folder_id = f.id
+        WHERE f.source = 'merlin' AND f.source_id IS NOT NULL AND t.source = 'merlin' GROUP BY f.source_id
+        """)) ?? []
     var out: [String: Int] = [:]
     for r in rows { if let id = r["id"]?.string { out[id] = r["n"]?.int ?? 0 } }
     return out
@@ -295,18 +298,22 @@ public final class MediaLibrary: Sendable {
   // MARK: Folders
 
   @discardableResult
-  public func addFolder(_ title: String, section: String, source: Source = .file, sourceID: String? = nil,
-                        cover: URL? = nil) throws -> Folder {
+  public func addFolder(
+    _ title: String, section: String, source: Source = .file, sourceID: String? = nil,
+    cover: URL? = nil
+  ) throws -> Folder {
     let title = try Self.clean(title)
     let id = Self.newID()
     let coverName = try cover.map { try storeCover($0, id: id) }
     return try lock.withLock {
       let position = ((try db.query("SELECT MAX(position) AS p FROM folders")).first?["p"]?.int ?? -1) + 1
-      let folder = Folder(id: id, title: title, section: section.isEmpty ? Self.defaultSections[0] : section, cover: coverName,
-                          source: source, sourceID: sourceID, position: position, addedAt: Self.now)
+      let folder = Folder(
+        id: id, title: title, section: section.isEmpty ? Self.defaultSections[0] : section, cover: coverName,
+        source: source, sourceID: sourceID, position: position, addedAt: Self.now)
       do {
-        try db.run("INSERT INTO folders (id, title, section, cover, source, source_id, position, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                   [folder.id, folder.title, folder.section, folder.cover, folder.source.rawValue, folder.sourceID, folder.position, folder.addedAt])
+        try db.run(
+          "INSERT INTO folders (id, title, section, cover, source, source_id, position, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          [folder.id, folder.title, folder.section, folder.cover, folder.source.rawValue, folder.sourceID, folder.position, folder.addedAt])
       } catch {
         delete(coverName)
         throw error
@@ -354,7 +361,7 @@ public final class MediaLibrary: Sendable {
   @discardableResult
   public func adoptCover(_ folderID: String) -> Bool {
     guard let f = folder(folderID), f.cover == nil,
-          let art = tracks(in: folderID).compactMap(\.cover).first(where: { FileManager.default.fileExists(atPath: url($0).path) })
+      let art = tracks(in: folderID).compactMap(\.cover).first(where: { FileManager.default.fileExists(atPath: url($0).path) })
     else { return false }
     let name = "\(folderID).jpg", tmp = scratchURL("jpg")
     do {
@@ -419,9 +426,11 @@ public final class MediaLibrary: Sendable {
 
   /// Adds a track whose audio (and optional cover) are scratch files:
   /// they are moved into the library under the track's id.
-  func insertTrack(id: String = newID(), folderID: String, title: String, artist: String?, episode: Int?, duration: Int?,
-                   audio: URL, ext: String = "mp3", cover: URL?, source: Source, sourceID: String?, sourceName: String?,
-                   position: Int? = nil, speakerReady: Bool = true) throws -> Track {
+  func insertTrack(
+    id: String = newID(), folderID: String, title: String, artist: String?, episode: Int?, duration: Int?,
+    audio: URL, ext: String = "mp3", cover: URL?, source: Source, sourceID: String?, sourceName: String?,
+    position: Int? = nil, speakerReady: Bool = true
+  ) throws -> Track {
     let audioName = "\(id).\(ext)"
     var coverName: String?
     if let cover { coverName = try? storeCover(cover, id: id) }
@@ -432,10 +441,11 @@ public final class MediaLibrary: Sendable {
       }
       try replace(url(audioName), with: audio)
       return try lock.withLock {
-        let t = Track(id: id, folderID: folderID, title: try Self.clean(title), artist: artist, episode: episode,
-                      position: position ?? nextPosition(folderID), duration: duration, audio: audioName,
-                      size: Self.size(url(audioName)), cover: coverName, source: source, sourceID: sourceID,
-                      sourceName: sourceName, addedAt: Self.now, speakerReady: speakerReady)
+        let t = Track(
+          id: id, folderID: folderID, title: try Self.clean(title), artist: artist, episode: episode,
+          position: position ?? nextPosition(folderID), duration: duration, audio: audioName,
+          size: Self.size(url(audioName)), cover: coverName, source: source, sourceID: sourceID,
+          sourceName: sourceName, addedAt: Self.now, speakerReady: speakerReady)
         defer {
           // An album's first artwork becomes its folder's, and goes into
           // the tracks stored before it that had none.
@@ -443,11 +453,15 @@ public final class MediaLibrary: Sendable {
             try? embedArtwork(tracksUsingFolderCover(folderID), strip: false)
           }
         }
-        try db.run("""
+        try db.run(
+          """
           INSERT INTO tracks (id, folder_id, title, artist, episode, position, duration, audio, size, cover, source, source_id, source_name, added_at, speaker_ready)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          """, [t.id, t.folderID, t.title, t.artist, t.episode, t.position, t.duration, t.audio, t.size, t.cover,
-                t.source.rawValue, t.sourceID, t.sourceName, t.addedAt, t.speakerReady])
+          """,
+          [
+            t.id, t.folderID, t.title, t.artist, t.episode, t.position, t.duration, t.audio, t.size, t.cover,
+            t.source.rawValue, t.sourceID, t.sourceName, t.addedAt, t.speakerReady,
+          ])
         return t
       }
     } catch {
@@ -469,7 +483,12 @@ public final class MediaLibrary: Sendable {
       try cancel.check()
       guard let t = track(id), t.audio.hasSuffix(".mp3"), FileManager.default.fileExists(atPath: url(t.audio).path) else { continue }
       let name = t.cover ?? folder(t.folderID)?.cover
-      let jpeg = name.flatMap { n in covers[n] ?? (try? Data(contentsOf: url(n))).map { covers[n] = $0; return $0 } }
+      let jpeg = name.flatMap { n in
+        covers[n]
+          ?? (try? Data(contentsOf: url(n))).map {
+            covers[n] = $0; return $0
+          }
+      }
       guard jpeg != nil || strip else { continue }
       try ID3.setCover(jpeg, in: url(t.audio), scratch: scratchURL("mp3"))
       try db.run("UPDATE tracks SET size = ? WHERE id = ?", [Self.size(url(t.audio)), t.id])
@@ -526,10 +545,11 @@ public final class MediaLibrary: Sendable {
       folderID = try lock.withLock { try fileFolder(named: info.album ?? Self.fallbackFolder, section: section).id }
     }
     let name = info.title ?? src.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "_", with: " ")
-    let track = try insertTrack(folderID: folderID, title: name, artist: info.artist, episode: info.trackNumber,
-                                duration: info.duration, audio: audio, ext: ext, cover: hasCover ? cover : nil, source: .file,
-                                sourceID: nil, sourceName: src.lastPathComponent, position: info.trackNumber.map { $0 - 1 },
-                                speakerReady: speakerReady)
+    let track = try insertTrack(
+      folderID: folderID, title: name, artist: info.artist, episode: info.trackNumber,
+      duration: info.duration, audio: audio, ext: ext, cover: hasCover ? cover : nil, source: .file,
+      sourceID: nil, sourceName: src.lastPathComponent, position: info.trackNumber.map { $0 - 1 },
+      speakerReady: speakerReady)
     return (track, action)
   }
 
@@ -602,14 +622,16 @@ public final class MediaLibrary: Sendable {
 
   public static func contents(ofDatabase url: URL) throws -> Contents {
     let db = try SQLite(url: url)
-    let rows = try db.query("""
+    let rows = try db.query(
+      """
       SELECT audio AS name FROM tracks UNION SELECT cover FROM tracks WHERE cover IS NOT NULL
       UNION SELECT cover FROM folders WHERE cover IS NOT NULL
       """)
     func count(_ table: String) -> Int { (try? db.query("SELECT COUNT(*) AS n FROM \(table)"))?.first?["n"]?.int ?? 0 }
-    return Contents(libraryID: (try? db.query("SELECT value FROM meta WHERE key = 'library_id'"))?.first?["value"]?.string,
-                    files: rows.compactMap { $0["name"]?.string }.map { ($0 as NSString).lastPathComponent }.sorted(),
-                    folders: count("folders"), tracks: count("tracks"))
+    return Contents(
+      libraryID: (try? db.query("SELECT value FROM meta WHERE key = 'library_id'"))?.first?["value"]?.string,
+      files: rows.compactMap { $0["name"]?.string }.map { ($0 as NSString).lastPathComponent }.sorted(),
+      folders: count("folders"), tracks: count("tracks"))
   }
 
   // MARK: Meta
@@ -636,18 +658,20 @@ public final class MediaLibrary: Sendable {
 
   private static func folder(_ r: SQLite.Row) -> Folder? {
     guard let id = r["id"]?.string, let title = r["title"]?.string else { return nil }
-    return Folder(id: id, title: title, section: r["section"]?.string ?? defaultSections[0], cover: r["cover"]?.string,
-                  source: Source(rawValue: r["source"]?.string ?? "") ?? .file, sourceID: r["source_id"]?.string,
-                  position: r["position"]?.int ?? 0, addedAt: r["added_at"]?.int ?? 0)
+    return Folder(
+      id: id, title: title, section: r["section"]?.string ?? defaultSections[0], cover: r["cover"]?.string,
+      source: Source(rawValue: r["source"]?.string ?? "") ?? .file, sourceID: r["source_id"]?.string,
+      position: r["position"]?.int ?? 0, addedAt: r["added_at"]?.int ?? 0)
   }
 
   private static func track(_ r: SQLite.Row) -> Track? {
     guard let id = r["id"]?.string, let folder = r["folder_id"]?.string, let audio = r["audio"]?.string else { return nil }
-    return Track(id: id, folderID: folder, title: r["title"]?.string ?? "", artist: r["artist"]?.string,
-                 episode: r["episode"]?.int, position: r["position"]?.int ?? 0, duration: r["duration"]?.int,
-                 audio: audio, size: r["size"]?.int ?? 0, cover: r["cover"]?.string,
-                 source: Source(rawValue: r["source"]?.string ?? "") ?? .file, sourceID: r["source_id"]?.string,
-                 sourceName: r["source_name"]?.string, addedAt: r["added_at"]?.int ?? 0,
-                 speakerReady: (r["speaker_ready"]?.int ?? 1) != 0)
+    return Track(
+      id: id, folderID: folder, title: r["title"]?.string ?? "", artist: r["artist"]?.string,
+      episode: r["episode"]?.int, position: r["position"]?.int ?? 0, duration: r["duration"]?.int,
+      audio: audio, size: r["size"]?.int ?? 0, cover: r["cover"]?.string,
+      source: Source(rawValue: r["source"]?.string ?? "") ?? .file, sourceID: r["source_id"]?.string,
+      sourceName: r["source_name"]?.string, addedAt: r["added_at"]?.int ?? 0,
+      speakerReady: (r["speaker_ready"]?.int ?? 1) != 0)
   }
 }

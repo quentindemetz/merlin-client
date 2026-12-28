@@ -41,8 +41,10 @@ public final class Wifi: SyncWifi {
   private var speakerSSID: String?
   private var speakerPassword: String?
 
-  public init(network: NetworkControl, out: @escaping (String) -> Void, onStatus: ((String) -> Void)? = nil,
-              timing: Timing = Timing(), cancel: CancelToken? = nil) {
+  public init(
+    network: NetworkControl, out: @escaping (String) -> Void, onStatus: ((String) -> Void)? = nil,
+    timing: Timing = Timing(), cancel: CancelToken? = nil
+  ) {
     self.network = network
     self.out = out
     self.onStatus = onStatus

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "lineLength": 160,
+  "indentation": { "spaces": 2 },
+  "respectsExistingLineBreaks": true,
+  "spacesBeforeEndOfLineComments": 1,
+  "rules": {
+    "DoNotUseSemicolons": false,
+    "OneCasePerLine": false,
+    "OneVariableDeclarationPerLine": false
+  }
+}

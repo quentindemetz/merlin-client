@@ -30,8 +30,10 @@ public struct MediaInfo {
   public var bitRate: Int
   public var hasCover: Bool
 
-  public init(title: String?, artist: String? = nil, album: String? = nil, trackNumber: Int? = nil,
-              duration: Int, codec: String, sampleRate: Int, channels: Int, bitRate: Int, hasCover: Bool) {
+  public init(
+    title: String?, artist: String? = nil, album: String? = nil, trackNumber: Int? = nil,
+    duration: Int, codec: String, sampleRate: Int, channels: Int, bitRate: Int, hasCover: Bool
+  ) {
     self.title = title
     self.artist = artist
     self.album = album
@@ -56,7 +58,9 @@ public struct MediaInfo {
 public enum ImportAction: String { case copied, transcoded }
 
 public struct Media: MediaTools {
-  public static let audioExtensions: Set<String> = ["mp3", "m4a", "m4b", "aac", "wav", "aiff", "aif", "flac", "ogg", "oga", "opus", "wma", "mp4", "webm", "caf"]
+  public static let audioExtensions: Set<String> = [
+    "mp3", "m4a", "m4b", "aac", "wav", "aiff", "aif", "flac", "ogg", "oga", "opus", "wma", "mp4", "webm", "caf",
+  ]
   /// Kept as they are in the library (macOS plays them); the rest is
   /// converted to MP3 at import.
   public static let keptExtensions: Set<String> = ["mp3", "m4a", "m4b", "aac", "wav", "aiff", "aif", "flac", "mp4", "caf"]
@@ -119,15 +123,19 @@ public struct Media: MediaTools {
       return .copied
     }
     let mono = info.channels == 1
-    try ffmpeg(["-i", src.path, "-map", "0:a:0", "-vn", "-ac", mono ? "1" : "2", "-ar", "44100",
-                "-c:a", "libmp3lame", "-b:a", mono ? "64k" : "128k", "-map_metadata", "-1", dest.path])
+    try ffmpeg([
+      "-i", src.path, "-map", "0:a:0", "-vn", "-ac", mono ? "1" : "2", "-ar", "44100",
+      "-c:a", "libmp3lame", "-b:a", mono ? "64k" : "128k", "-map_metadata", "-1", dest.path,
+    ])
     return .transcoded
   }
 
   public func encodeMP3(_ src: URL, _ dest: URL, kbps: Int) throws {
     try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try ffmpeg(["-i", src.path, "-map", "0:a:0", "-vn", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "\(kbps)k",
-                "-map_metadata", "0", "-id3v2_version", "3", "-f", "mp3", dest.path])
+    try ffmpeg([
+      "-i", src.path, "-map", "0:a:0", "-vn", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "\(kbps)k",
+      "-map_metadata", "0", "-id3v2_version", "3", "-f", "mp3", dest.path,
+    ])
   }
 
   /// The embedded artwork, as a JPEG at its own size.
@@ -192,14 +200,20 @@ public struct Media: MediaTools {
   static func attributed(_ text: String, _ size: CGFloat) -> NSAttributedString {
     var align = CTTextAlignment.center
     let style = withUnsafePointer(to: &align) { ptr in
-      CTParagraphStyleCreate([CTParagraphStyleSetting(spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size,
-                                                      value: ptr)], 1)
+      CTParagraphStyleCreate(
+        [
+          CTParagraphStyleSetting(
+            spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size,
+            value: ptr)
+        ], 1)
     }
-    return NSAttributedString(string: text, attributes: [
-      kCTFontAttributeName as NSAttributedString.Key: font(size),
-      kCTForegroundColorAttributeName as NSAttributedString.Key: CGColor(gray: 1, alpha: 1),
-      kCTParagraphStyleAttributeName as NSAttributedString.Key: style,
-    ])
+    return NSAttributedString(
+      string: text,
+      attributes: [
+        kCTFontAttributeName as NSAttributedString.Key: font(size),
+        kCTForegroundColorAttributeName as NSAttributedString.Key: CGColor(gray: 1, alpha: 1),
+        kCTParagraphStyleAttributeName as NSAttributedString.Key: style,
+      ])
   }
 
   /// Largest font size at which the text wraps (between words) inside box.
@@ -211,8 +225,9 @@ public struct Media: MediaTools {
         if CTLineGetTypographicBounds(line, nil, nil, nil) > Double(box.width) { return false }
       }
       let setter = CTFramesetterCreateWithAttributedString(s)
-      let needed = CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRange(location: 0, length: s.length), nil,
-                                                                CGSize(width: box.width, height: .greatestFiniteMagnitude), nil)
+      let needed = CTFramesetterSuggestFrameSizeWithConstraints(
+        setter, CFRange(location: 0, length: s.length), nil,
+        CGSize(width: box.width, height: .greatestFiniteMagnitude), nil)
       return needed.height <= box.height
     }
     var lo = minFontSize, hi = maxFontSize
@@ -227,8 +242,9 @@ public struct Media: MediaTools {
     let size = fittingSize(text, box: box)
     let s = attributed(text, size)
     let setter = CTFramesetterCreateWithAttributedString(s)
-    let needed = CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRange(location: 0, length: s.length), nil,
-                                                              CGSize(width: box.width, height: .greatestFiniteMagnitude), nil)
+    let needed = CTFramesetterSuggestFrameSizeWithConstraints(
+      setter, CFRange(location: 0, length: s.length), nil,
+      CGSize(width: box.width, height: .greatestFiniteMagnitude), nil)
     let rect = CGRect(x: box.minX, y: box.midY - needed.height / 2, width: box.width, height: ceil(needed.height) + 1)
     let frame = CTFramesetterCreateFrame(setter, CFRange(location: 0, length: s.length), CGPath(rect: rect, transform: nil), nil)
     CTFrameDraw(frame, ctx)

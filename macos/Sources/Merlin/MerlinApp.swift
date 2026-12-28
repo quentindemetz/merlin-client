@@ -187,10 +187,12 @@ struct MainView: View {
       if section.needsAccount && !app.loggedIn {
         LoginView(reason: "Log in with your Hello Merlin account to browse the catalog and download episodes to your library.")
       } else if section.needsAccount && app.settingID == nil {
-        ContentUnavailableView("Choose your speaker", systemImage: "hifispeaker",
-                               description: Text(app.speakers.isEmpty
-                                 ? "No speaker on this account — pair one with the mobile app first."
-                                 : "The catalog depends on the speaker: pick one in Send To › Speaker."))
+        ContentUnavailableView(
+          "Choose your speaker", systemImage: "hifispeaker",
+          description: Text(
+            app.speakers.isEmpty
+              ? "No speaker on this account — pair one with the mobile app first."
+              : "The catalog depends on the speaker: pick one in Send To › Speaker."))
       } else {
         switch section {
         case .library: LibraryView()
@@ -243,7 +245,11 @@ struct StatusBar: View {
         Text(status.text).lineLimit(2).textSelection(.enabled)
         Spacer()
         if status.kind != .busy {
-          Button { app.status = nil } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
+          Button {
+            app.status = nil
+          } label: {
+            Image(systemName: "xmark")
+          }.buttonStyle(.borderless)
         }
       }
       .font(.callout)
@@ -296,8 +302,10 @@ struct TasksBar: View {
   static func figures(_ tasks: LibraryTasks, _ fraction: Double) -> String {
     let f = ByteCountFormatter()
     f.countStyle = .file
-    var parts = ["\(f.string(fromByteCount: tasks.bytesReceived)) of \(f.string(fromByteCount: tasks.bytesTotal))",
-                 "\(Int(fraction * 100)) %"]
+    var parts = [
+      "\(f.string(fromByteCount: tasks.bytesReceived)) of \(f.string(fromByteCount: tasks.bytesTotal))",
+      "\(Int(fraction * 100)) %",
+    ]
     let speed = tasks.speed
     if speed > 0 {
       parts.append("\(f.string(fromByteCount: Int64(speed)))/s")

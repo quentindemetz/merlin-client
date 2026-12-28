@@ -96,7 +96,9 @@ struct TransferView<ID: StepText, Actions: View>: View {
 
   private var footer: some View {
     HStack {
-      Button { showDetails.toggle() } label: {
+      Button {
+        showDetails.toggle()
+      } label: {
         Label(showDetails ? "Hide Details" : "Show Details", systemImage: showDetails ? "chevron.down" : "chevron.right")
       }
       .help("The transfer's log, file by file")
