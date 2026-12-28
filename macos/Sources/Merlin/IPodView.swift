@@ -144,6 +144,7 @@ struct IPodStartView: View {
   @ViewState private var selected: String?
   @ViewState private var status: IPodStatus?
   @ViewState private var confirmRemove = false
+  @FocusState private var searching: Bool
 
   private var device: IPodDevice? { app.ipods.first { $0.id == selected } ?? app.ipods.first }
 
@@ -155,7 +156,7 @@ struct IPodStartView: View {
           Text("Copies the folders checked below. Each folder becomes an album and a playlist, under the genre “Merlin”; tracks without an artist get their section as artist. Your music already on the iPod stays.")
             .fixedSize(horizontal: false, vertical: true)
 
-          SyncSelection(target: IPodContent.target(device))
+          SyncSelection(target: IPodContent.target(device), searchFocus: $searching)
 
           if let problem = status?.problem ?? status?.readError {
             notice("exclamationmark.triangle.fill", .red, "Merlin can't write to this iPod", problem)
@@ -172,7 +173,7 @@ struct IPodStartView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .keyboardShortcut(.defaultAction)
+            .keyboardShortcut(searching ? nil : .defaultAction)
             .disabled(status == nil || status?.problem != nil || status?.readError != nil || app.library == nil)
 
             Button("Remove Merlin Content…") { confirmRemove = true }

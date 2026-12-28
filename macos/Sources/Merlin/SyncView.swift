@@ -4,6 +4,7 @@ import SwiftUI
 struct SyncView: View {
   @Environment(AppModel.self) private var app
   @AppStorage("isolateDuringSync") private var isolate = true
+  @FocusState private var searching: Bool
 
   var body: some View {
     Group {
@@ -33,7 +34,7 @@ struct SyncView: View {
           .fixedSize(horizontal: false, vertical: true)
 
         if let id = app.settingID {
-          SyncSelection(target: SpeakerPlaylist.target(id), capacity: app.speakerCards[id])
+          SyncSelection(target: SpeakerPlaylist.target(id), capacity: app.speakerCards[id], searchFocus: $searching)
         }
 
         GroupBox {
@@ -76,7 +77,7 @@ struct SyncView: View {
         }
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
-        .keyboardShortcut(.defaultAction)
+        .keyboardShortcut(searching ? nil : .defaultAction)
         .disabled(app.settingID == nil || app.library == nil || app.syncSession?.isActive == true)
       }
       .padding(28)
