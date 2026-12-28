@@ -216,6 +216,9 @@ changed, without asking the speaker about the rest: that takes it about 0.2 s pe
 file. If the speaker then refuses the playlist because a file is missing (after a
 sync from the phone app, say), everything is checked and sent again as needed.
 *Check every file on the speaker*, on the sync page, does it from the start.
+When the files not known to be there might not fit in the free space, they are
+checked before anything is sent; what's found is remembered straight away, so an
+interrupted sync picks up from there.
 
 ### Why syncs need admin rights: the traffic filter
 

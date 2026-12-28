@@ -172,6 +172,11 @@ public final class Speaker {
     public let size: UInt32?
     public let sha256: String?
     public let raw: String
+
+    /// Whether the speaker holds this very content (needs verify).
+    func holds(sha256 local: String, size localSize: Int) -> Bool {
+      found && sha256 == local && (size == nil || Int(size!) == localSize)
+    }
   }
 
   /// With verify, the speaker hashes the file so it can be compared with a local copy.
@@ -246,8 +251,7 @@ public final class Speaker {
   public func syncFile(_ filename: String, _ data: Data, progress: ((Int, Int) -> Void)? = nil) throws -> UploadResult {
     let remote = try searchFile(filename, verify: true, size: data.count)
     let local = hex(SHA256.hash(data: data))
-    let sameSize = remote.size == nil || Int(remote.size!) == data.count
-    if remote.found && remote.sha256 == local && sameSize { return .alreadyPresent }
+    if remote.holds(sha256: local, size: data.count) { return .alreadyPresent }
     if remote.found {
       log("   \(filename) differs on the speaker: speaker sha=\(remote.sha256 ?? "none") size=\(remote.size.map(String.init) ?? "?"), "
         + "local sha=\(local) size=\(data.count) (raw reply \(remote.raw))")

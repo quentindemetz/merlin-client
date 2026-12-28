@@ -255,9 +255,9 @@ public final class Sync: @unchecked Sendable {
       // Whatever happens next, what did arrive needn't be checked next time.
       defer { saveState() }
 
-      let known = try knownFiles(images + audios)
-      try checkSpace(images + audios, known: known, extra: playlistData.count, info)
+      var known = try knownFiles(images + audios)
       if !known.isEmpty { say("\(known.count) file(s) already sent by an earlier transfer: not checking them again") }
+      known.formUnion(try checkSpace(images + audios, known: known, extra: playlistData.count, info))
 
       func upload(skipping known: Set<String>) throws {
         let images = images.filter { !known.contains(Self.remoteName($0)) }
@@ -295,8 +295,7 @@ public final class Sync: @unchecked Sendable {
         // Changed behind our back (the phone app, another Mac, a wiped card).
         say("  the speaker misses files sent earlier (\(missing)): checking all of them...")
         let info = try onSpeaker("read speaker info") { try $0.info() }
-        try checkSpace(images + audios, known: [], extra: playlistData.count, info)
-        try upload(skipping: [])
+        try upload(skipping: checkSpace(images + audios, known: [], extra: playlistData.count, info))
         refusal = try applyPlaylist()
       }
       if let refusal {
@@ -452,7 +451,10 @@ public final class Sync: @unchecked Sendable {
   /// rather than failing on NOT_ENOUGH_SPACE after a long upload. Files the
   /// speaker no longer needs are only dropped once the new playlist is
   /// applied, i.e. after the uploads, so they still count as used here.
-  private func checkSpace(_ files: [JSONObject], known: Set<String>, extra: Int, _ info: SpeakerInfo) throws {
+  ///
+  /// Returns the files it found on the speaker: they needn't be checked again,
+  /// in this sync or (even if this one is interrupted) in the next ones.
+  private func checkSpace(_ files: [JSONObject], known: Set<String>, extra: Int, _ info: SpeakerInfo) throws -> Set<String> {
     let total = files.reduce(extra) { $0 + localSize($1) }
     let free = Int(info.availableSpace), card = Int(info.totalSize)
     func fmt(_ n: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file) }
@@ -462,19 +464,27 @@ public final class Sync: @unchecked Sendable {
     }
     let unknown = files.filter { !known.contains(Self.remoteName($0)) }
     let toSend = unknown.reduce(extra) { $0 + localSize($1) }
-    guard toSend > free else { return }
-    // Doesn't obviously fit: see what's already there (by name — cheap, the
-    // speaker doesn't hash anything).
+    guard toSend > free else { return [] }
+    // Doesn't obviously fit: see what's already there. The speaker hashes each
+    // file, which is slow, but it's what uploading would ask for anyway.
     say("Checking what's already on the speaker (\(fmt(toSend)) to send, \(fmt(free)) free)...")
     var progress = SyncProgress(phase: .checking, filesTotal: unknown.count)
     var needed = extra
+    var present: Set<String> = []
     for f in unknown {
       let filename = Self.remoteName(f)
+      let data = try Data(contentsOf: URL(fileURLWithPath: f.str("path") ?? ""), options: .mappedIfSafe)
+      let sha = SpeakerState.hash(data)
       progress.current = filename
       onProgress?(progress)
-      let remote = try onSpeaker("check \(filename)") { try $0.searchFile(filename, verify: false) }
-      // A different version already there gets replaced: only the growth counts.
-      needed += max(0, localSize(f) - (remote.found ? Int(remote.size ?? 0) : 0))
+      let remote = try onSpeaker("check \(filename)") { try $0.searchFile(filename, verify: true, size: data.count) }
+      if remote.holds(sha256: sha, size: data.count) {
+        state.files[filename] = sha
+        present.insert(filename)
+      } else {
+        // A different version already there gets replaced: only the growth counts.
+        needed += max(0, data.count - (remote.found ? Int(remote.size ?? 0) : 0))
+      }
       progress.filesDone += 1
     }
     onProgress?(progress)
@@ -484,6 +494,8 @@ public final class Sync: @unchecked Sendable {
                           + "What it no longer needs is only removed after the transfer: uncheck some folders")
     }
     log("Space check: \(needed) B to upload, \(free) B free")
+    say("  \(present.count) of \(unknown.count) already there")
+    return present
   }
 
   private func uploadAll(_ files: [JSONObject], kind: String, _ progress: inout SyncProgress) throws -> Int {

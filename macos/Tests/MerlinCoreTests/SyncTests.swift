@@ -377,6 +377,27 @@ final class SyncTests {
     #expect(fake.files["a1.mp3"] == [UInt8](audio))
   }
 
+  /// When the selection may not fit, what's on the speaker is checked first.
+  @Test func theSpaceCheckDoesntCheckFilesTwice() throws {
+    fake.put("a1.mp3", [UInt8](audio))
+    fake.availableSpace = 100_000
+    #expect(try asked { try sync().run() } == 3, "both files, then u1.jpg again as it's sent")
+    #expect(fake.file("u1.jpg") == "JPEGDATA")
+    #expect(try asked { try sync().run() } == 0)
+  }
+
+  @Test func whatAnInterruptedSpaceCheckFoundIsRemembered() throws {
+    fake.put("u1.jpg", Array("JPEGDATA".utf8))
+    fake.availableSpace = 100_000 // a1.mp3 doesn't fit
+    #expect(throws: SyncFailure.self) { try sync().run() }
+    #expect(uploads == 0)
+    fake.availableSpace = 100_000_000
+    let asked = Locked<[String]>([])
+    try sync(logger: { m in if m.contains("-> search_file") { asked.mutate { $0.append(m) } } }).run()
+    #expect(!asked.value.contains { $0.contains("u1.jpg") }, "found by the first sync")
+    #expect(fake.files["a1.mp3"] == [UInt8](audio))
+  }
+
   /// A section's official cover is optional: if it can't be downloaded the
   /// generated one goes instead, and the sync carries on.
   @Test func optionalImageFallsBackWhenItCannotBeDownloaded() throws {
