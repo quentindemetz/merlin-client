@@ -134,7 +134,7 @@ final class MemoryStore: ObjectStore, @unchecked Sendable {
 
   @Test func sendsOnlyWhatChangedAndPrunes() throws {
     let lib = try library()
-    try backup().backUp(lib)
+    _ = try backup().backUp(lib)
     store.puts.mutate { $0 = [] }
 
     let again = try backup().backUp(lib)
@@ -151,7 +151,7 @@ final class MemoryStore: ObjectStore, @unchecked Sendable {
   }
 
   @Test func wontOverwriteAnotherLibrarysBackup() throws {
-    try backup().backUp(try library())
+    _ = try backup().backUp(try library())
     let other = try MediaLibrary(root: dir.appendingPathComponent("Other"))
     #expect(throws: LibraryBackup.OtherLibrary.self) { try self.backup().backUp(other) }
     let s = try backup().backUp(other, replacingOtherLibrary: true)
@@ -161,7 +161,7 @@ final class MemoryStore: ObjectStore, @unchecked Sendable {
 
   @Test func resumesAnInterruptedRestore() throws {
     let lib = try library()
-    try backup().backUp(lib)
+    _ = try backup().backUp(lib)
     let restored = dir.appendingPathComponent("Restored")
     try FileManager.default.createDirectory(at: restored, withIntermediateDirectories: true)
     let first = lib.allTracks()[0].audio

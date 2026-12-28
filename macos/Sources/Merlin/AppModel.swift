@@ -14,6 +14,17 @@ enum SidebarItem: String, Hashable {
   var needsAccount: Bool { self == .catalog || self == .search || self == .purchases }
 }
 
+/// A value made on one thread and then only used by another, which the
+/// compiler can't see for itself (e.g. parsed JSON).
+struct Handoff<T>: @unchecked Sendable { let value: T }
+
+/// Runs blocking work off the main thread.
+@MainActor
+func inBackground<T>(_ work: @escaping () throws -> T) async -> Result<T, Error> {
+  let work = Handoff(value: work)
+  return await Task.detached { Handoff(value: Result { try work.value() }) }.value.value
+}
+
 struct StatusMessage: Equatable {
   enum Kind { case ok, error, busy }
   let kind: Kind
@@ -153,7 +164,7 @@ final class AppModel {
   func perform<T>(_ label: String? = nil, _ work: @escaping () throws -> T) async -> T? {
     let busy = label.map { StatusMessage(kind: .busy, text: $0) }
     if let busy { status = busy }
-    let result = await Task.detached { Result { try work() } }.value
+    let result = await inBackground(work)
     if let busy, status == busy { status = nil }
     switch result {
     case .success(let value): return value
@@ -310,7 +321,7 @@ final class AppModel {
     let backend = backend
     let found = await Task.detached { () -> [String: [String]] in
       let lock = NSLock()
-      var out: [String: [String]] = [:]
+      nonisolated(unsafe) var out: [String: [String]] = [:]
       DispatchQueue.concurrentPerform(iterations: todo.count) { i in
         guard let pack = try? backend.ownedPack(todo[i]) else { return }
         let episodes = pack.objs("contents").compactMap { $0.id("id") }
@@ -383,7 +394,7 @@ final class AppModel {
 
   // MARK: Sync
 
-  func startSync(isolate: Bool) async {
+  func startSync(isolate: Bool, checkAll: Bool) async {
     guard syncSession?.isRunning != true else { return }
     if isolate && !isolation.isAuthorized {
       let iso = isolation
@@ -392,7 +403,7 @@ final class AppModel {
         return
       }
     }
-    let session = SyncSession(app: self, isolation: isolate ? isolation : nil)
+    let session = SyncSession(app: self, isolation: isolate ? isolation : nil, checkAll: checkAll)
     syncSession = session
     session.start()
   }

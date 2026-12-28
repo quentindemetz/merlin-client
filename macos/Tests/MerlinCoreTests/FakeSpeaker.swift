@@ -44,6 +44,10 @@ final class FakeSpeaker: @unchecked Sendable {
 
   func put(_ name: String, _ data: [UInt8]) { lock.withLock { _files[name] = data } }
 
+  func remove(_ name: String) { lock.withLock { _files[name] = nil } }
+  /// Files a playlist needs: applying it without them fails, as on the speaker.
+  var required: Set<String> = []
+
   func file(_ name: String) -> String? { files[name].map { String(decoding: $0, as: UTF8.self) } }
 
   init() {
@@ -146,7 +150,8 @@ final class FakeSpeaker: @unchecked Sendable {
     case Cmd.updatePlaylist:
       let name = String(decoding: p, as: UTF8.self)
       let exists = lock.withLock { _playlistUpdates.append(name); return _files[name] != nil }
-      reply(sock, frame.cmd, [exists ? 0 : 3])
+      let complete = lock.withLock { required.allSatisfy { _files[$0] != nil } }
+      reply(sock, frame.cmd, [!exists ? 3 : complete ? 0 : 18]) // MUSIC_NOT_FOUND
     case Cmd.searchFile:
       let name = String(decoding: p.dropFirst(), as: UTF8.self)
       if let content = files[name] {

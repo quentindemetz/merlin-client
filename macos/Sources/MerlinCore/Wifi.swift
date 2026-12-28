@@ -21,7 +21,7 @@ public final class Wifi: SyncWifi, @unchecked Sendable {
   public static let ask = "Switch the speaker on and press its Wifi / Transfert button"
 
   /// Seconds between scans, to wait for a join to take, and before giving up.
-  public struct Timing {
+  public struct Timing: Sendable {
     public var poll = 3.0, joinWait = 20.0, giveUp = 600.0
     public init(poll: Double = 3, joinWait: Double = 20, giveUp: Double = 600) {
       self.poll = poll

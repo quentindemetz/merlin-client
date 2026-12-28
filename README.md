@@ -204,6 +204,13 @@ Nothing talks to the Merlin API while the Mac is on the speaker's Wi-Fi. The
 report is sent once the Mac is back online. If Merlin isn't reachable within
 15 s, the report is saved and sent at the next sync.
 
+The app remembers what each speaker holds (name and SHA-256 of every file, in
+`~/.config/merlin/cache/speaker_state-<MAC>.json`) and only sends what's new or
+changed, without asking the speaker about the rest: that takes it about 0.2 s per
+file. If the speaker then refuses the playlist because a file is missing (after a
+sync from the phone app, say), everything is checked and sent again as needed.
+*Check every file on the speaker*, on the sync page, does it from the start.
+
 ### Why syncs need admin rights: the traffic filter
 
 The speaker crashes if this Mac's other traffic reaches it. Joining its Wi-Fi makes the speaker (`192.168.4.1`) the gateway and DNS server for the whole Mac. Every app's reconnects, DNS lookups and captive-portal checks then hit a small device with no internet behind it, and it resets and reboots about 15 s later. The Android app avoids this by binding itself to the speaker network (`requestNetwork` + `bindProcessToNetwork`), so the speaker only ever sees the app's own connection.
@@ -234,7 +241,7 @@ Since macOS 14, the current network's name and scan results are only available t
 
 The speaker protocol is traced to `~/.config/merlin/logs/speaker-YYYY-MM-DD.log`: every command and reply with file names, status names and timings, plus timeouts and reconnects. Wi-Fi credentials are never written. Each file's result is also included in the sync report sent to Merlin. *Speaker › Show Logs Folder* opens it.
 
-Like the phone app, a sync survives a speaker that stops answering. On a timeout or a dropped connection, it reconnects and retries the operation, up to 8 more times. Retries are quick: pauses of 1, 1, 2, 2, 3, 3, 5 and 5 s (22 s in total). This is a safety net for genuine Wi-Fi hiccups; the long outages seen during development were the speaker rebooting under the Mac's other traffic, which the traffic filter prevents. Files that already arrived are skipped by the existence check. A refusal from the speaker (e.g. `NOT_ENOUGH_SPACE`) is not retried.
+Like the phone app, a sync survives a speaker that stops answering. On a timeout or a dropped connection, it reconnects and retries the operation, up to 8 more times. Retries are quick: pauses of 1, 1, 2, 2, 3, 3, 5 and 5 s (22 s in total). This is a safety net for genuine Wi-Fi hiccups; the long outages seen during development were the speaker rebooting under the Mac's other traffic, which the traffic filter prevents. Files that already arrived are skipped. A refusal from the speaker (e.g. `NOT_ENOUGH_SPACE`) is not retried.
 
 Apart from applying the playlist, no single wait on the speaker exceeds 15 s. Commands and upload acceptance get 5 s. Existence checks take longer for big files, because the speaker reads and hashes the whole file first, at about 1.6 MB/s. Applying the playlist gets 120 s per attempt, because the speaker rebuilds its library. Firmware updates get 15 s.
 

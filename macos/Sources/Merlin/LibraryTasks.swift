@@ -130,7 +130,7 @@ final class LibraryTasks {
     Task {
       let sizes = await Task.detached { () -> [String: Int64] in
         let lock = NSLock()
-        var out: [String: Int64] = [:]
+        nonisolated(unsafe) var out: [String: Int64] = [:]
         DispatchQueue.concurrentPerform(iterations: ids.count) { i in
           guard let c = try? backend.content(ids[i]) else { return }
           let size = CatalogImporter.size(c)

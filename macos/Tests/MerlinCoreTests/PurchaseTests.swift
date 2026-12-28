@@ -191,7 +191,7 @@ final class StubPurchases: PurchaseSource {
 }
 
 @Suite struct MagazinePurchasesTests {
-  static let items: [JSONObject] = [
+  nonisolated(unsafe) static let items: [JSONObject] = [
     ["id": "BHIN0648", "numero": 648, "magazine": "Les Belles histoires", "contentList": [
       ["id": "x0", "title": "Le Père Noël - n° 648"], ["id": "x1", "title": "Le Père Noël - n° 648"],
     ]],

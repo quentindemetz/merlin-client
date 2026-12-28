@@ -3,11 +3,11 @@ import SwiftUI
 
 /// Opens a catalog route in whichever navigation stack the view lives in.
 struct OpenRouteKey: EnvironmentKey {
-  static let defaultValue: (CatalogRoute) -> Void = { _ in }
+  static let defaultValue: @MainActor (CatalogRoute) -> Void = { _ in }
 }
 
 extension EnvironmentValues {
-  var openRoute: (CatalogRoute) -> Void {
+  var openRoute: @MainActor (CatalogRoute) -> Void {
     get { self[OpenRouteKey.self] }
     set { self[OpenRouteKey.self] = newValue }
   }

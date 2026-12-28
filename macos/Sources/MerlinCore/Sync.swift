@@ -5,7 +5,8 @@ import Foundation
 ///   1. POST /synchros            -> plan (files, playlist JSON, settings)
 ///   2. download every file        (while still on the home network)
 ///   3. join the speaker's Wi-Fi, TCP 192.168.4.1:50000
-///   4. upload images, then audio  (skipping files already on the speaker)
+///   4. upload images, then audio  (skipping files already on the speaker,
+///      without asking it about those earlier syncs put there: SpeakerState)
 ///   5. upload playlist-<id>.json, ask the speaker to apply it
 ///   6. set clock, enabling hours, home Wi-Fi config; end synchronisation
 ///   7. back on the home network:  PUT /synchros/<id> with the report
@@ -16,7 +17,7 @@ public final class Sync: @unchecked Sendable {
   /// the speaker rebooting under the Mac's other traffic, which the traffic
   /// filter now prevents, so retries are quick.
   public static let linkRetries = 8
-  public struct Timing {
+  public struct Timing: Sendable {
     public var backoff: [Double] = [1, 1, 2, 2, 3, 3, 5, 5] // before each retry (22 s total)
     public var linkWindow = 5.0 // seconds allowed per reconnect attempt
     public var internetWait = 15.0
@@ -35,6 +36,7 @@ public final class Sync: @unchecked Sendable {
   private let onTransferEnd: ((Report) -> Void)?
   private let onProgress: ((SyncProgress) -> Void)?
   private let timing: Timing
+  private let checkAll: Bool
   private var cancel: CancelToken? { speakerOptions.cancel }
 
   private var logs: [String] = []
@@ -44,15 +46,18 @@ public final class Sync: @unchecked Sendable {
   private var speakerSSID: String?
   private var reconnects = 0
   private var estimator = TransferEstimator()
+  private var state = SpeakerState(cardSize: 0)
+  private var stateURL: URL?
 
   /// content: what the speaker gets instead of the server's playlist (the
   /// library); nil keeps the plan as Merlin sent it.
+  /// checkAll: ask the speaker about every file, whatever earlier syncs sent.
   /// onTransferEnd: called once the speaker part is over (success or
   /// failure), before reconnecting and reporting to Merlin.
   /// onProgress: called from the sync thread while files go to the speaker
   /// (often: once per chunk sent).
   public init(backend: SyncBackend, cacheDir: URL, wifi: SyncWifi, speaker: SpeakerOptions, out: SyncOutput,
-              isolation: TrafficFilter? = nil, content: SpeakerPlanContent? = nil,
+              isolation: TrafficFilter? = nil, content: SpeakerPlanContent? = nil, checkAll: Bool = false,
               onTransferEnd: ((Report) -> Void)? = nil, onProgress: ((SyncProgress) -> Void)? = nil,
               timing: Timing = Timing()) {
     self.backend = backend
@@ -62,6 +67,7 @@ public final class Sync: @unchecked Sendable {
     self.out = out
     self.isolation = isolation
     self.content = content
+    self.checkAll = checkAll
     self.onTransferEnd = onTransferEnd
     self.onProgress = onProgress
     self.timing = timing
@@ -233,25 +239,61 @@ public final class Sync: @unchecked Sendable {
       let audios = files.filter { $0.str("type") == "audio" }
       let name = playlist.lastPathComponent
       let playlistData = try Data(contentsOf: playlist)
-      try checkSpace(images + audios, extra: playlistData.count, info)
+      let stateURL = SpeakerState.url(cacheDir, mac: info.macAddress)
+      self.stateURL = stateURL
+      state = checkAll ? SpeakerState(cardSize: info.totalSize) : .load(stateURL, cardSize: info.totalSize)
+      // Whatever happens next, what did arrive needn't be checked next time.
+      defer { saveState() }
 
-      var progress = SyncProgress(phase: .uploading, filesTotal: images.count + audios.count,
-                                  bytesTotal: (images + audios).reduce(0) { $0 + localSize($1) })
-      var added = try uploadAll(images, kind: "image", &progress)
-      added += try uploadAll(audios, kind: "audio", &progress)
+      let known = try knownFiles(images + audios)
+      try checkSpace(images + audios, known: known, extra: playlistData.count, info)
+      if !known.isEmpty { say("\(known.count) file(s) already sent by an earlier transfer: not checking them again") }
+
+      func upload(skipping known: Set<String>) throws {
+        let images = images.filter { !known.contains(Self.remoteName($0)) }
+        let audios = audios.filter { !known.contains(Self.remoteName($0)) }
+        var progress = SyncProgress(phase: .uploading, filesTotal: images.count + audios.count,
+                                    bytesTotal: (images + audios).reduce(0) { $0 + localSize($1) })
+        onProgress?(progress)
+        var added = try uploadAll(images, kind: "image", &progress)
+        added += try uploadAll(audios, kind: "audio", &progress)
+        say("  \(added) file(s) uploaded, \(files.count - added) already on the speaker")
+      }
+      /// Returns why the speaker refused the playlist, if it did.
+      func applyPlaylist() throws -> String? {
+        try onSpeaker("upload \(name)") { _ = try $0.syncFile(name, playlistData) }
+        log("Upload playlist file on speaker succeed")
+        say("Applying playlist (the speaker rebuilds its library; this can take a while)...")
+        // The speaker drops what the new playlist doesn't use.
+        let wanted = Set((images + audios).map(Self.remoteName))
+        state.files = state.files.filter { wanted.contains($0.key) }
+        saveState()
+        do {
+          try onSpeaker("apply playlist") { try $0.updatePlaylist(name) }
+          return nil
+        } catch let e as SpeakerError where !e.isLink {
+          // Whatever it disliked, take nothing for granted from now on.
+          state.files = [:]
+          return e.message
+        }
+      }
+
+      try upload(skipping: known)
       if report.str("type") == "TRANSFERT" { report["device_content_added"] = audios.count }
-      say("  \(added) file(s) uploaded, \(files.count - added) already on the speaker")
-
-      try onSpeaker("upload \(name)") { _ = try $0.syncFile(name, playlistData) }
-      log("Upload playlist file on speaker succeed")
-      say("Applying playlist (the speaker rebuilds its library; this can take a while)...")
-      do {
-        try onSpeaker("apply playlist") { try $0.updatePlaylist(name) }
-      } catch let e as SpeakerError where !e.isLink {
-        let code = e.message.contains("IMAGE_NOT_FOUND") ? "601_FAILED_ON_SDK_PLAYLIST_UPDATE_IMAGE_NOT_FOUND"
-          : e.message.contains("MUSIC_NOT_FOUND") ? "602_FAILED_ON_SDK_PLAYLIST_UPDATE_AUDIO_NOT_FOUND"
+      var refusal = try applyPlaylist()
+      if let missing = refusal, missing.contains("NOT_FOUND"), !known.isEmpty {
+        // Changed behind our back (the phone app, another Mac, a wiped card).
+        say("  the speaker misses files sent earlier (\(missing)): checking all of them...")
+        let info = try onSpeaker("read speaker info") { try $0.info() }
+        try checkSpace(images + audios, known: [], extra: playlistData.count, info)
+        try upload(skipping: [])
+        refusal = try applyPlaylist()
+      }
+      if let refusal {
+        let code = refusal.contains("IMAGE_NOT_FOUND") ? "601_FAILED_ON_SDK_PLAYLIST_UPDATE_IMAGE_NOT_FOUND"
+          : refusal.contains("MUSIC_NOT_FOUND") ? "602_FAILED_ON_SDK_PLAYLIST_UPDATE_AUDIO_NOT_FOUND"
           : "503_FAILED_ON_SDK_PLAYLIST_UPDATE"
-        throw SyncFailure(code, "updatePlaylist: \(e.message)")
+        throw SyncFailure(code, "updatePlaylist: \(refusal)")
       }
       log("Update playlist on speaker succeed")
 
@@ -370,13 +412,37 @@ public final class Sync: @unchecked Sendable {
     return i
   }
 
+  private static func remoteName(_ f: JSONObject) -> String { ((f.str("filename") ?? "") as NSString).lastPathComponent }
+
+  /// The files earlier syncs put on the speaker with this very content.
+  private func knownFiles(_ files: [JSONObject]) throws -> Set<String> {
+    var known: Set<String> = []
+    for f in files {
+      try cancel.check()
+      let name = Self.remoteName(f)
+      guard let sha = state.files[name] else { continue }
+      let data = try Data(contentsOf: URL(fileURLWithPath: f.str("path") ?? ""), options: .mappedIfSafe)
+      if SpeakerState.hash(data) == sha { known.insert(name) }
+    }
+    return known
+  }
+
+  private func saveState() {
+    guard let stateURL else { return }
+    do {
+      try state.save(stateURL)
+    } catch {
+      log("could not save the speaker's state: \(error.userMessage)")
+    }
+  }
+
   private func localSize(_ f: JSONObject) -> Int { fileSize(URL(fileURLWithPath: f.str("path") ?? "")) }
 
   /// Refuses, before uploading anything, a transfer the speaker can't hold —
   /// rather than failing on NOT_ENOUGH_SPACE after a long upload. Files the
   /// speaker no longer needs are only dropped once the new playlist is
   /// applied, i.e. after the uploads, so they still count as used here.
-  private func checkSpace(_ files: [JSONObject], extra: Int, _ info: SpeakerInfo) throws {
+  private func checkSpace(_ files: [JSONObject], known: Set<String>, extra: Int, _ info: SpeakerInfo) throws {
     let total = files.reduce(extra) { $0 + localSize($1) }
     let free = Int(info.availableSpace), card = Int(info.totalSize)
     func fmt(_ n: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file) }
@@ -384,14 +450,16 @@ public final class Sync: @unchecked Sendable {
       throw SyncFailure("502_FAILED_ON_SDK_UPLOAD_FILE",
                         "the selection (\(fmt(total))) is larger than the speaker's whole card (\(fmt(card))): uncheck some folders")
     }
-    guard total > free else { return }
+    let unknown = files.filter { !known.contains(Self.remoteName($0)) }
+    let toSend = unknown.reduce(extra) { $0 + localSize($1) }
+    guard toSend > free else { return }
     // Doesn't obviously fit: see what's already there (by name — cheap, the
     // speaker doesn't hash anything).
-    say("Checking what's already on the speaker (\(fmt(total)) to send, \(fmt(free)) free)...")
-    var progress = SyncProgress(phase: .checking, filesTotal: files.count)
+    say("Checking what's already on the speaker (\(fmt(toSend)) to send, \(fmt(free)) free)...")
+    var progress = SyncProgress(phase: .checking, filesTotal: unknown.count)
     var needed = extra
-    for f in files {
-      let filename = ((f.str("filename") ?? "") as NSString).lastPathComponent
+    for f in unknown {
+      let filename = Self.remoteName(f)
       progress.current = filename
       onProgress?(progress)
       let remote = try onSpeaker("check \(filename)") { try $0.searchFile(filename, verify: false) }
@@ -416,6 +484,8 @@ public final class Sync: @unchecked Sendable {
       let data = try Data(contentsOf: URL(fileURLWithPath: f.str("path") ?? ""))
       progress.current = (filename as NSString).lastPathComponent
       onProgress?(progress)
+      // Until the speaker confirms it, what it holds under this name is unsure.
+      state.files[Self.remoteName(f)] = nil
       let before = progress
       let started = Date(), reconnectsBefore = reconnects
       let result = try onSpeaker("\(kind) \(i + 1)/\(files.count) \(filename)") { s in
@@ -430,6 +500,7 @@ public final class Sync: @unchecked Sendable {
           self.onProgress?(p)
         }
       }
+      state.files[Self.remoteName(f)] = SpeakerState.hash(data)
       // Time lost reconnecting says nothing about the pace.
       if reconnects == reconnectsBefore { estimator.record(bytes: data.count, seconds: Date().timeIntervalSince(started)) }
       progress = before

@@ -183,7 +183,7 @@ struct Loading<T, Content: View>: View {
     }
     .task(id: [key, AnyHashable(loader.generation)]) {
       let load = load
-      let result = await Task.detached { Result { try load() } }.value
+      let result = await inBackground(load)
       switch result {
       case .success(let v):
         loader.value = v

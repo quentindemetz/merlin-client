@@ -30,7 +30,7 @@ public final class Backend: SyncBackend, @unchecked Sendable {
 
   /// The app builds SynchroBody with Kotlin defaults, which force
   /// start = end = "" and active = true; the API answers a bare 400 without them.
-  static let synchroDefaults: JSONObject = ["start": "", "end": "", "active": true, "device_content_added": 0]
+  nonisolated(unsafe) static let synchroDefaults: JSONObject = ["start": "", "end": "", "active": true, "device_content_added": 0]
 
   private let tokenStore: TokenStore
   private let lock = NSRecursiveLock()

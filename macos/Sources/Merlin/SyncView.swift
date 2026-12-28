@@ -5,6 +5,7 @@ struct SyncView: View {
   @Environment(AppModel.self) private var app
   @AppStorage("isolateDuringSync") private var isolate = true
   @FocusState private var searching: Bool
+  @ViewState private var checkAll = false
 
   var body: some View {
     Group {
@@ -49,6 +50,14 @@ struct SyncView: View {
               }
             }
             .toggleStyle(.switch)
+            Toggle(isOn: $checkAll) {
+              VStack(alignment: .leading, spacing: 2) {
+                Text("Check every file on the speaker")
+                Text("Slower. Only needed if something is missing or doesn't play on the speaker.")
+                  .font(.caption).foregroundStyle(.secondary)
+              }
+            }
+            .toggleStyle(.switch)
           }
           .padding(4)
         }
@@ -71,7 +80,7 @@ struct SyncView: View {
         }
 
         Button {
-          Task { await app.startSync(isolate: isolate) }
+          Task { await app.startSync(isolate: isolate, checkAll: checkAll) }
         } label: {
           Label("Start Transfer", systemImage: "play.fill").frame(minWidth: 160)
         }

@@ -55,10 +55,10 @@ public struct DeviceAudio {
     try FileManager.default.createDirectory(at: cacheDir.appendingPathComponent(device.rawValue), withIntermediateDirectories: true)
     let target = device == .speaker ? "the speaker" : "the iPod"
     say("Converting \(todo.count) file(s) to MP3 for \(target)…")
-    let lock = NSLock()
-    var done = 0
-    var outcomes: [String: Swift.Result<URL, Error>] = [:]
-    DispatchQueue.concurrentPerform(iterations: todo.count) { i in
+    let lock = NSLock() // guards done, outcomes and say
+    nonisolated(unsafe) var done = 0
+    nonisolated(unsafe) var outcomes: [String: Swift.Result<URL, Error>] = [:]
+    DispatchQueue.concurrentPerform(iterations: todo.count) { [todo] i in
       let t = todo[i]
       let outcome: Swift.Result<URL, Error> = Swift.Result {
         try cancel.check()

@@ -40,7 +40,7 @@ final class SyncSession {
   /// Still busy in the background: speaker part, or reconnecting/reporting.
   var isActive: Bool { isRunning || reporting }
 
-  init(app: AppModel, isolation: Isolation?) {
+  init(app: AppModel, isolation: Isolation?, checkAll: Bool) {
     self.app = app
     self.isolation = isolation
     let log = log
@@ -49,10 +49,11 @@ final class SyncSession {
     let latest = latest
     let settingID = app.settingID
     let wifi = SessionWifi(network: app.network, log: log, cancel: cancel)
-    isolation?.out = { log.line($0) }
+    // Called from the sync thread, hence @Sendable: not tied to the main actor.
+    isolation?.out = { @Sendable in log.line($0) }
     sync = Sync(
       backend: app.backend, cacheDir: app.config.cacheDir, wifi: wifi,
-      speaker: SpeakerOptions(logger: { speakerLog($0) }, cancel: cancel),
+      speaker: SpeakerOptions(logger: { @Sendable in speakerLog($0) }, cancel: cancel),
       out: log, isolation: isolation,
       content: app.library.flatMap { lib in
         app.settingID.map {
@@ -60,7 +61,8 @@ final class SyncSession {
                           convertedDir: app.config.cacheDir.appendingPathComponent("converted"), cancel: cancel)
         }
       },
-      onTransferEnd: { [weak self] report in
+      checkAll: checkAll,
+      onTransferEnd: { @Sendable [weak self] report in
         if let settingID, case let card = report.int("sd_size"), card > 0 {
           DispatchQueue.main.async { self?.app?.rememberSpeakerCard(settingID, size: Int64(card)) }
         }
@@ -68,18 +70,18 @@ final class SyncSession {
           : (report.str("status_code") ?? "").hasPrefix("800") ? .aborted : .failed
         DispatchQueue.main.async { self?.finishSpeakerPart(outcome) }
       },
-      onProgress: { [weak self] p in
+      onProgress: { @Sendable [weak self] p in
         latest.set(p)
         DispatchQueue.main.async { self?.scheduleRefresh() }
       }
     )
-    wifi.onChange = { [weak self] waiting, home in
+    wifi.onChange = { @Sendable [weak self] waiting, home in
       DispatchQueue.main.async {
         self?.waiting = waiting
         self?.homeSSID = home
       }
     }
-    log.onChange = { [weak self] in
+    log.onChange = { @Sendable [weak self] in
       DispatchQueue.main.async { self?.scheduleRefresh() }
     }
   }

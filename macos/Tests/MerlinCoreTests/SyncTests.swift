@@ -150,12 +150,12 @@ final class SyncTests {
   }
 
   func sync(out: Captured = Captured(), ackTimeout: Double = Speaker.ackTimeout, port: Int? = nil, logger: ((String) -> Void)? = nil,
-            wifi: SyncWifi? = nil, isolation: TrafficFilter? = nil, content: SpeakerPlanContent? = nil,
+            wifi: SyncWifi? = nil, isolation: TrafficFilter? = nil, content: SpeakerPlanContent? = nil, checkAll: Bool = false,
             onTransferEnd: ((JSONObject) -> Void)? = nil, onProgress: ((SyncProgress) -> Void)? = nil,
             timing: Sync.Timing = SyncTests.fast) -> Sync {
     Sync(backend: backend, cacheDir: dir, wifi: wifi ?? NoWifi(net),
          speaker: SpeakerOptions(host: "127.0.0.1", port: port ?? fake.port, logger: logger, ackTimeout: ackTimeout),
-         out: out, isolation: isolation, content: content, onTransferEnd: onTransferEnd, onProgress: onProgress, timing: timing)
+         out: out, isolation: isolation, content: content, checkAll: checkAll, onTransferEnd: onTransferEnd, onProgress: onProgress, timing: timing)
   }
 
   var lastReport: JSONObject { backend.reports.last?.1 ?? [:] }
@@ -335,6 +335,46 @@ final class SyncTests {
     try sync(out: out).run()
     #expect(backend.downloads.count == 2)
     #expect(out.text.contains("0 file(s) uploaded, 2 already on the speaker"))
+  }
+
+  /// Files asked about or sent, playlists aside.
+  func asked(_ body: () throws -> Void) rethrows -> Int {
+    let before = fake.commands.filter { $0 == WireProtocol.Cmd.searchFile }.count
+    try body()
+    return fake.commands.filter { $0 == WireProtocol.Cmd.searchFile }.count - before - 1
+  }
+
+  @Test func filesSentEarlierAreNotCheckedAgain() throws {
+    #expect(try asked { try sync().run() } == 2)
+    #expect(try asked { try sync().run() } == 0)
+    #expect(try asked { try sync(checkAll: true).run() } == 2, "unless asked to")
+    // One file changed on the Mac: only that one goes.
+    try Data("NEW COVER".utf8).write(to: dir.appendingPathComponent("sync_files/u1.jpg"))
+    #expect(try asked { try sync().run() } == 1)
+    #expect(fake.file("u1.jpg") == "NEW COVER")
+    // Another card: nothing is taken for granted.
+    fake.totalSize += 1
+    #expect(try asked { try sync().run() } == 2)
+  }
+
+  @Test func filesThatVanishedAreSentAgain() throws {
+    fake.required = ["a1.mp3", "u1.jpg"]
+    try sync().run()
+    fake.remove("a1.mp3") // e.g. a sync from the phone
+    let out = Captured()
+    try sync(out: out).run()
+    #expect(out.text.contains("misses files sent earlier"))
+    #expect(fake.files["a1.mp3"] == [UInt8](audio))
+    #expect(lastReport.str("status") == "SUCCESS")
+    #expect(try asked { try sync().run() } == 0)
+  }
+
+  @Test func anInterruptedTransferIsRememberedToo() throws {
+    fake.silentUploads = Set(2...100) // the image arrives, the audio never does
+    #expect(throws: SyncFailure.self) { try sync(ackTimeout: 0.1).run() }
+    fake.silentUploads = []
+    #expect(try asked { try sync().run() } == 1)
+    #expect(fake.files["a1.mp3"] == [UInt8](audio))
   }
 
   /// A section's official cover is optional: if it can't be downloaded the

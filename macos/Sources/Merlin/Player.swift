@@ -30,8 +30,9 @@ final class Player {
       MainActor.assumeIsolated { self?.tick(t) }
     }
     endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
+      let ended = (note.object as? AVPlayerItem).map(ObjectIdentifier.init)
       MainActor.assumeIsolated {
-        guard let self, (note.object as? AVPlayerItem) === self.player.currentItem else { return }
+        guard let self, ended == self.player.currentItem.map(ObjectIdentifier.init) else { return }
         if self.hasNext { self.skip(by: 1) } else { self.finish() }
       }
     }
@@ -146,7 +147,8 @@ final class Player {
     ]
     if let artist = track.artist { info[MPMediaItemPropertyArtist] = artist }
     if let image = artwork {
-      info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+      let shared = Handoff(value: image)
+      info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in shared.value } // called off the main thread
     }
     MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused
@@ -156,7 +158,7 @@ final class Player {
     let c = MPRemoteCommandCenter.shared()
     func on(_ command: MPRemoteCommand, _ action: @escaping @MainActor (Player) -> Void) {
       command.isEnabled = true
-      command.addTarget { [weak self] _ in
+      command.addTarget { @Sendable [weak self] _ in
         guard let self else { return .noActionableNowPlayingItem }
         DispatchQueue.main.async { MainActor.assumeIsolated { action(self) } }
         return .success
@@ -168,7 +170,7 @@ final class Player {
     on(c.nextTrackCommand) { $0.next() }
     on(c.previousTrackCommand) { $0.previous() }
     c.changePlaybackPositionCommand.isEnabled = true
-    c.changePlaybackPositionCommand.addTarget { [weak self] event in
+    c.changePlaybackPositionCommand.addTarget { @Sendable [weak self] event in
       guard let self, let e = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
       let position = e.positionTime
       DispatchQueue.main.async { MainActor.assumeIsolated { self.seek(to: position) } }

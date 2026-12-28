@@ -24,7 +24,7 @@ final class IPodSession {
   init(device: IPodDevice, job: Job) {
     self.device = device
     self.job = job
-    log.onChange = { [weak self] in DispatchQueue.main.async { self?.scheduleRefresh() } }
+    log.onChange = { @Sendable [weak self] in DispatchQueue.main.async { self?.scheduleRefresh() } }
   }
 
   func start(app: AppModel) {

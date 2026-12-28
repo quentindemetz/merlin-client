@@ -105,7 +105,7 @@ final class BackupModel {
     do { backup = try engine(settings) } catch { return finish("Backup failed: \(error.userMessage)", error: true) }
     running = .backup
     progress = LibraryBackup.Progress(phase: .checking)
-    backup.onProgress = { p in Task { @MainActor in self.progress = p } }
+    backup.onProgress = { @Sendable p in Task { @MainActor in self.progress = p } }
     let result = await Task.detached { Result { try backup.backUp(library, replacingOtherLibrary: replacing) } }.value
     running = nil
     progress = nil
@@ -174,7 +174,7 @@ final class BackupModel {
     guard !MediaLibrary.exists(at: dir) else { return app.fail("\(dir.lastPathComponent) already holds a library: choose a new or empty folder") }
 
     running = .restore
-    backup.onProgress = { p in Task { @MainActor in self.progress = p } }
+    backup.onProgress = { @Sendable p in Task { @MainActor in self.progress = p } }
     let result = await Task.detached { Result { try backup.restore(into: dir) } }.value
     running = nil
     progress = nil

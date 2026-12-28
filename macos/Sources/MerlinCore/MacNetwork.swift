@@ -73,7 +73,7 @@ public final class MacNetwork: NetworkControl, @unchecked Sendable {
 /// from the main thread.
 @MainActor
 public final class LocationPermission: NSObject, CLLocationManagerDelegate {
-  public enum Status: Equatable { case authorized, denied, undetermined }
+  public enum Status: Equatable, Sendable { case authorized, denied, undetermined }
 
   private let manager = CLLocationManager()
   private var waiters: [(Status) -> Void] = []
