@@ -323,7 +323,7 @@ final class SyncTests {
     let trace = lines.value.joined(separator: "\n")
     #expect(trace.contains("-> upload_file a1.mp3 (250000 B)"))
     #expect(trace.range(of: #"<- upload_file SHA256_VALID \[\d+ms\]"#, options: .regularExpression) != nil)
-    #expect(trace.contains("-> search_file u1.jpg verify=true"))
+    #expect(trace.contains("-> search_file u1.jpg verify=false"))
     #expect(trace.contains("-> update_playlist playlist-syn-42.json"))
     #expect(trace.contains("-> set_wifi [REDACTED]"))
     #expect(!trace.contains("Home"))
@@ -374,6 +374,41 @@ final class SyncTests {
     #expect(throws: SyncFailure.self) { try sync(ackTimeout: 0.1).run() }
     fake.silentUploads = []
     #expect(try asked { try sync().run() } == 1)
+    #expect(fake.files["a1.mp3"] == [UInt8](audio))
+  }
+
+  /// The files whose contents a sync had the speaker compare, playlist aside.
+  func compared(_ make: (@escaping (String) -> Void) -> Sync) throws -> [String] {
+    let lines = Locked<[String]>([])
+    try make { m in lines.mutate { $0.append(m) } }.run()
+    return lines.value.filter { $0.contains("-> search_file") && $0.contains("verify=true") }
+      .compactMap { l in ["u1.jpg", "a1.mp3"].first(where: l.contains) }
+  }
+
+  @Test func unknownFilesAreRecognisedByNameAndSize() throws {
+    fake.put("a1.mp3", [UInt8](audio))
+    fake.put("u1.jpg", Array("OLD".utf8)) // another size: another cover
+    #expect(try compared { sync(logger: $0) }.isEmpty)
+    #expect(fake.file("u1.jpg") == "JPEGDATA")
+    #expect(uploads == 2, "u1.jpg and the playlist")
+  }
+
+  @Test func contentsAreComparedWhenTheSizeIsntEnough() throws {
+    fake.put("u1.jpg", Array("DATAJPEG".utf8)) // same size
+    #expect(try compared { sync(logger: $0, checkAll: true) } == ["u1.jpg", "a1.mp3"], "when asked to")
+    #expect(fake.file("u1.jpg") == "JPEGDATA")
+    // Changed on the Mac without changing size.
+    try Data("NEWCOVER".utf8).write(to: dir.appendingPathComponent("sync_files/u1.jpg"))
+    #expect(try compared { sync(logger: $0) } == ["u1.jpg"])
+    #expect(fake.file("u1.jpg") == "NEWCOVER")
+  }
+
+  @Test func anUnfinishedUploadIsCompared() throws {
+    fake.silentUploads = Set(2...100)
+    #expect(throws: SyncFailure.self) { try sync(ackTimeout: 0.1).run() }
+    fake.silentUploads = []
+    fake.put("a1.mp3", [UInt8](repeating: 0, count: audio.count)) // right size, wrong content
+    #expect(try compared { sync(logger: $0) } == ["a1.mp3"])
     #expect(fake.files["a1.mp3"] == [UInt8](audio))
   }
 

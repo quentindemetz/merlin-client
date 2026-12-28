@@ -213,9 +213,11 @@ report is sent once the Mac is back online. If Merlin isn't reachable within
 The app remembers what each speaker holds (name and SHA-256 of every file, in
 `~/.config/merlin/cache/speaker_state-<MAC>.json`) and only sends what's new or
 changed, without asking the speaker about the rest: that takes it about 0.2 s per
-file. If the speaker then refuses the playlist because a file is missing (after a
+file. Files it doesn't know about yet are recognised by name and size. Contents
+are only compared (about 1 s per 1.6 MB) after an unfinished upload, or when a
+file changed on the Mac since it was sent. If the speaker then refuses the playlist because a file is missing (after a
 sync from the phone app, say), everything is checked and sent again as needed.
-*Check every file on the speaker*, on the sync page, does it from the start.
+*Check every file on the speaker*, on the sync page, compares every file's contents.
 When the files not known to be there might not fit in the free space, they are
 checked before anything is sent; what's found is remembered straight away, so an
 interrupted sync picks up from there.

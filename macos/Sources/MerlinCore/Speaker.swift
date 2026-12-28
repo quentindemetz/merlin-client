@@ -172,10 +172,15 @@ public final class Speaker {
     public let size: UInt32?
     public let sha256: String?
     public let raw: String
+    /// Whether the speaker was asked to hash the file.
+    public let verified: Bool
 
-    /// Whether the speaker holds this very content (needs verify).
+    /// Whether the speaker holds this content, going by its hash or, when the
+    /// speaker wasn't asked to verify, by its size.
     func holds(sha256 local: String, size localSize: Int) -> Bool {
-      found && sha256 == local && (size == nil || Int(size!) == localSize)
+      guard found else { return false }
+      guard let sha256 else { return !verified && size.map(Int.init) == localSize }
+      return sha256 == local && (size == nil || size.map(Int.init) == localSize)
     }
   }
 
@@ -200,9 +205,9 @@ public final class Speaker {
       } else if rest.count == SHA256Digest.byteCount {
         sha = rest
       }
-      return SearchResult(found: true, size: fileSize, sha256: sha.flatMap { verify ? hex($0) : nil }, raw: hex(p))
+      return SearchResult(found: true, size: fileSize, sha256: sha.flatMap { verify ? hex($0) : nil }, raw: hex(p), verified: verify)
     case 1:
-      return SearchResult(found: false, size: nil, sha256: nil, raw: hex(p))
+      return SearchResult(found: false, size: nil, sha256: nil, raw: hex(p), verified: verify)
     default:
       throw SpeakerError.refused("searchFile: \(WireProtocol.statusName(Cmd.searchFile, p.first))")
     }
@@ -247,9 +252,10 @@ public final class Speaker {
     return .uploaded
   }
 
-  /// Uploads unless an identical file is already there (what the app does).
-  public func syncFile(_ filename: String, _ data: Data, progress: ((Int, Int) -> Void)? = nil) throws -> UploadResult {
-    let remote = try searchFile(filename, verify: true, size: data.count)
+  /// Uploads unless an identical file is already there: same content (what the
+  /// phone app does) or, without verify, same size, which is much faster.
+  public func syncFile(_ filename: String, _ data: Data, verify: Bool = true, progress: ((Int, Int) -> Void)? = nil) throws -> UploadResult {
+    let remote = try searchFile(filename, verify: verify, size: data.count)
     let local = hex(SHA256.hash(data: data))
     if remote.holds(sha256: local, size: data.count) { return .alreadyPresent }
     if remote.found {

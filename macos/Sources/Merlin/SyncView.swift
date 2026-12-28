@@ -53,7 +53,7 @@ struct SyncView: View {
             Toggle(isOn: $checkAll) {
               VStack(alignment: .leading, spacing: Layout.Spacing.line) {
                 Text("Check every file on the speaker")
-                Text("Slower. Only needed if something is missing or doesn't play on the speaker.")
+                Text("Compares contents, not just names and sizes. Much slower: only needed if something is missing or doesn't play on the speaker.")
                   .font(.caption).foregroundStyle(.secondary)
               }
             }

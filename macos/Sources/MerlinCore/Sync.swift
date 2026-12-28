@@ -282,8 +282,9 @@ public final class Sync: @unchecked Sendable {
           try onSpeaker("apply playlist") { try $0.updatePlaylist(name) }
           return nil
         } catch let e as SpeakerError where !e.isLink {
-          // Whatever it disliked, take nothing for granted from now on.
-          state.files = [:]
+          // Take nothing for granted from now on. Missing files show by name;
+          // for anything else, contents have to be compared.
+          state.files = e.message.contains(Self.missingFile) ? [:] : state.files.mapValues { _ in SpeakerState.unsure }
           return e.message
         }
       }
@@ -291,7 +292,7 @@ public final class Sync: @unchecked Sendable {
       try upload(skipping: known)
       if report.str("type") == "TRANSFERT" { report["device_content_added"] = audios.count }
       var refusal = try applyPlaylist()
-      if let missing = refusal, missing.contains("NOT_FOUND"), !known.isEmpty {
+      if let missing = refusal, missing.contains(Self.missingFile), !known.isEmpty {
         // Changed behind our back (the phone app, another Mac, a wiped card).
         say("  the speaker misses files sent earlier (\(missing)): checking all of them...")
         let info = try onSpeaker("read speaker info") { try $0.info() }
@@ -423,6 +424,9 @@ public final class Sync: @unchecked Sendable {
 
   private static func remoteName(_ f: JSONObject) -> String { ((f.str("filename") ?? "") as NSString).lastPathComponent }
 
+  /// In the speaker's answer to a playlist that uses files it doesn't have.
+  private static let missingFile = "NOT_FOUND"
+
   /// The files earlier syncs put on the speaker with this very content.
   private func knownFiles(_ files: [JSONObject]) throws -> Set<String> {
     var known: Set<String> = []
@@ -434,6 +438,12 @@ public final class Sync: @unchecked Sendable {
       if SpeakerState.hash(data) == sha { known.insert(name) }
     }
     return known
+  }
+
+  /// Whether to have the speaker hash a file, which is slow, rather than go by
+  /// its name and size.
+  private func mustCompare(_ name: String, _ sha: String) -> Bool {
+    checkAll || state.isDoubtful(name, sha256: sha)
   }
 
   private func saveState() {
@@ -465,8 +475,7 @@ public final class Sync: @unchecked Sendable {
     let unknown = files.filter { !known.contains(Self.remoteName($0)) }
     let toSend = unknown.reduce(extra) { $0 + localSize($1) }
     guard toSend > free else { return [] }
-    // Doesn't obviously fit: see what's already there. The speaker hashes each
-    // file, which is slow, but it's what uploading would ask for anyway.
+    // Doesn't obviously fit: see what's already there.
     say("Checking what's already on the speaker (\(fmt(toSend)) to send, \(fmt(free)) free)...")
     var progress = SyncProgress(phase: .checking, filesTotal: unknown.count)
     var needed = extra
@@ -477,7 +486,7 @@ public final class Sync: @unchecked Sendable {
       let sha = SpeakerState.hash(data)
       progress.current = filename
       onProgress?(progress)
-      let remote = try onSpeaker("check \(filename)") { try $0.searchFile(filename, verify: true, size: data.count) }
+      let remote = try onSpeaker("check \(filename)") { try $0.searchFile(filename, verify: mustCompare(filename, sha), size: data.count) }
       if remote.holds(sha256: sha, size: data.count) {
         state.files[filename] = sha
         present.insert(filename)
@@ -506,12 +515,16 @@ public final class Sync: @unchecked Sendable {
       let data = try Data(contentsOf: URL(fileURLWithPath: f.str("path") ?? ""))
       progress.current = (filename as NSString).lastPathComponent
       onProgress?(progress)
+      let name = Self.remoteName(f), sha = SpeakerState.hash(data)
+      var verify = mustCompare(name, sha)
       // Until the speaker confirms it, what it holds under this name is unsure.
-      state.files[Self.remoteName(f)] = nil
+      state.files[name] = SpeakerState.unsure
       let before = progress
       let started = Date(), reconnectsBefore = reconnects
       let result = try onSpeaker("\(kind) \(i + 1)/\(files.count) \(filename)") { s in
-        try s.syncFile((filename as NSString).lastPathComponent, data) { sent, total in
+        // After a dropped connection, part of the file may be there.
+        defer { verify = true }
+        return try s.syncFile(name, data, verify: verify) { sent, total in
           self.out.print("\r\(label) \(sent * 100 / max(total, 1))%")
           var p = before
           p.bytesDone += sent
@@ -522,7 +535,7 @@ public final class Sync: @unchecked Sendable {
           self.onProgress?(p)
         }
       }
-      state.files[Self.remoteName(f)] = SpeakerState.hash(data)
+      state.files[name] = sha
       // Time lost reconnecting says nothing about the pace.
       if reconnects == reconnectsBefore { estimator.record(bytes: data.count, seconds: Date().timeIntervalSince(started)) }
       progress = before
