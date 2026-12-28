@@ -44,7 +44,7 @@ public struct IPodContent {
   /// onConverted: see DeviceAudio.
   public static func build(library: MediaLibrary, target: String, converted: URL? = nil, cancel: CancelToken? = nil,
                            onConverted: (@Sendable (Int, Int, String) -> Void)? = nil,
-                           say: @escaping (String) -> Void = { _ in }) throws -> IPodContent {
+                           say: @escaping @Sendable (String) -> Void = { _ in }) throws -> IPodContent {
     var content = IPodContent()
     let synced = library.syncedFolders(target)
     var sendable = DeviceAudio.Result()
@@ -120,7 +120,7 @@ public struct AudioFacts: Equatable {
 /// Copies Merlin content to an iPod and updates its database: Merlin's
 /// tracks and playlists are replaced, everything else is kept. What Merlin
 /// put on the iPod is remembered in iPod_Control/iTunes/Merlin.json.
-public final class IPodTransfer: @unchecked Sendable {
+public final class IPodTransfer {
   public struct Summary: Equatable {
     public var copied = 0
     public var kept = 0
@@ -134,14 +134,13 @@ public final class IPodTransfer: @unchecked Sendable {
   let cancel: CancelToken?
   let fm = FileManager.default
 
-  private var progress = IPodProgress()
-  /// Called from the transfer's thread as things move on (often: once per
-  /// chunk copied).
-  private let onProgress: ((IPodProgress) -> Void)?
+  private let progress: ProgressTracker<IPodStep>
 
-  public init(device: IPodDevice, out: SyncOutput, cancel: CancelToken? = nil, onProgress: ((IPodProgress) -> Void)? = nil) {
+  /// onProgress: called from the transfer's thread, or one converting files
+  /// for it, as things move on (often: once per chunk copied).
+  public init(device: IPodDevice, out: SyncOutput, cancel: CancelToken? = nil, onProgress: (@Sendable (IPodProgress) -> Void)? = nil) {
     self.device = device
-    self.onProgress = onProgress
+    progress = ProgressTracker(onProgress: onProgress)
     self.out = out
     self.cancel = cancel
   }
@@ -150,10 +149,7 @@ public final class IPodTransfer: @unchecked Sendable {
 
   // MARK: Progress
 
-  private func update(_ change: (inout IPodProgress) -> Void) {
-    change(&progress)
-    onProgress?(progress)
-  }
+  private func update(_ change: (inout IPodProgress) -> Void) { progress.update(change) }
 
   /// Marks the step under way when the job fails.
   private func tracked<T>(_ job: () throws -> T) throws -> T {
@@ -253,18 +249,12 @@ public final class IPodTransfer: @unchecked Sendable {
   @discardableResult
   public func run(library: MediaLibrary, converted: URL) throws -> Summary {
     try tracked {
-      progress = IPodProgress()
+      progress.reset(IPodProgress())
       update { $0.begin(.prepare) }
       let started = monotonic()
       let content = try IPodContent.build(library: library, target: IPodContent.target(device), converted: converted, cancel: cancel,
-                                          onConverted: { [self] done, total, title in
-        update {
-          $0[.prepare].filesDone = done
-          $0[.prepare].filesTotal = total
-          $0[.prepare].current = title.isEmpty ? nil : title
-          $0[.prepare].secondsLeft = done > 0 ? (monotonic() - started) / Double(done) * Double(total - done) : nil
-        }
-      }, say: { [self] in say($0) })
+                                          onConverted: progress.converting(in: .prepare, since: started),
+                                          say: { [out] in out.print($0 + "\n") })
       say("\(content.items.count) track(s) in \(content.folders.count) folder(s) from your library")
       let tracks = counted(content.items.count, "track"), missing = content.missing
       if !missing.isEmpty {
@@ -436,7 +426,7 @@ public final class IPodTransfer: @unchecked Sendable {
       let dest = fileURL(path)
       copied.append(dest)
       let label = trackLabel(item.title, item.artist), size = Self.size(item.source)
-      let cost = Self.copyCost(item), started = monotonic(), before = progress[.audio].bytesDone
+      let cost = Self.copyCost(item), started = monotonic(), before = progress.current[.audio].bytesDone
       update { $0[.audio].current = label }
       try copy(item.source, to: dest, label: "  [\(i + 1)/\(toCopy.count)] \(label)") { done in
         update {
@@ -498,7 +488,7 @@ public final class IPodTransfer: @unchecked Sendable {
   public func removeAll() throws -> Int { try tracked(removeEverything) }
 
   private func removeEverything() throws -> Int {
-    progress = IPodProgress(IPodStep.removing)
+    progress.reset(IPodProgress(IPodStep.removing))
     update { $0.begin(.database) }
     let db = try loadDatabase()
     if let problem = device.problem(existing: db) { throw MerlinError(problem) }

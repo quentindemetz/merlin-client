@@ -2,15 +2,15 @@ import CryptoKit
 import Foundation
 
 /// How to reach the speaker, shared by every connection of a sync.
-public struct SpeakerOptions {
+public struct SpeakerOptions: Sendable {
   public var host: String
   public var port: Int
-  public var logger: ((String) -> Void)?
+  public var logger: (@Sendable (String) -> Void)?
   public var ackTimeout: Double
   public var cancel: CancelToken?
 
   public init(host: String = Speaker.defaultHost, port: Int = Speaker.defaultPort,
-              logger: ((String) -> Void)? = nil, ackTimeout: Double = Speaker.ackTimeout, cancel: CancelToken? = nil) {
+              logger: (@Sendable (String) -> Void)? = nil, ackTimeout: Double = Speaker.ackTimeout, cancel: CancelToken? = nil) {
     self.host = host
     self.port = port
     self.logger = logger

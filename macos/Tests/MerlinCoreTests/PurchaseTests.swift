@@ -78,7 +78,7 @@ final class StubPurchases: PurchaseSource {
 
   func merlin() -> StubPurchases {
     let m = StubPurchases()
-    m.catalog.collections["art"] = ["id": "art", "title": "Le feuilleton d'Artémis", "contents": []]
+    m.catalog.collections["art"] = ["id": "art", "title": "Le feuilleton d'Artémis", "contents": [JSONObject]()]
     for id in (1...9).map({ "a\($0)" }) {
       m.catalog.contents[id] = ["id": id, "title": "Épisode \(id)", "audio_url": "https://secure.bayard.io/\(id).mp3",
                                 "collection": ["id": "art", "title": "Le feuilleton d'Artémis"]]
@@ -94,8 +94,9 @@ final class StubPurchases: PurchaseSource {
     let node = { (id: String, access: String) -> JSONObject in
       ["type": "CONTENT", "uuid": id, "title": "T\(id)", "access_type": access, "collection_id": "art", "filesize": 100]
     }
-    let tree: JSONObject = ["treeStructure": [["type": "CATEGORY", "uuid": "h", "child": [
-      ["type": "SUBCATEGORY", "uuid": "s", "child": [node("a1", "paid"), node("f1", "free")]], node("m1", "subscriber")]]]]
+    let sub: JSONObject = ["type": "SUBCATEGORY", "uuid": "s", "child": [node("a1", "paid"), node("f1", "free")]]
+    let category: JSONObject = ["type": "CATEGORY", "uuid": "h", "child": [sub, node("m1", "subscriber")]]
+    let tree: JSONObject = ["treeStructure": [category]]
     #expect(SpeakerPurchase.list(tree).map(\.id) == ["a1", "m1"])
   }
 
@@ -191,7 +192,7 @@ final class StubPurchases: PurchaseSource {
 }
 
 @Suite struct MagazinePurchasesTests {
-  nonisolated(unsafe) static let items: [JSONObject] = [
+  static let items: [JSONObject] = [
     ["id": "BHIN0648", "numero": 648, "magazine": "Les Belles histoires", "contentList": [
       ["id": "x0", "title": "Le Père Noël - n° 648"], ["id": "x1", "title": "Le Père Noël - n° 648"],
     ]],

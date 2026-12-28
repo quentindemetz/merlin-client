@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// What a sync needs from the Merlin cloud (tests use a stub).
 public protocol SyncBackend: AnyObject {
@@ -10,7 +11,7 @@ public protocol SyncBackend: AnyObject {
 
 /// Client for the Hello Merlin cloud API (the app's Retrofit services).
 /// Calls are synchronous: run them off the main thread. Thread-safe.
-public final class Backend: SyncBackend, @unchecked Sendable {
+public final class Backend: SyncBackend, Sendable {
   public static let apiBase = URL(string: "https://api.hello-merlin.com/api/v1/")!
   public static let tokenURL = URL(string: "https://sso.hello-merlin.com/auth/realms/hello-merlin/protocol/openid-connect/token")!
   static let appVersion = "1.20.5"
@@ -38,12 +39,16 @@ public final class Backend: SyncBackend, @unchecked Sendable {
 
   /// The app builds SynchroBody with Kotlin defaults, which force
   /// start = end = "" and active = true; the API answers a bare 400 without them.
-  nonisolated(unsafe) static let synchroDefaults: JSONObject = ["start": "", "end": "", "active": true, "device_content_added": 0]
+  static let synchroDefaults: JSONObject = ["start": "", "end": "", "active": true, "device_content_added": 0]
 
   private let tokenStore: TokenStore
-  private let lock = NSRecursiveLock()
-  private var tokens: JSONObject?
-  private var _settingID: String?
+  private struct State {
+    var tokens: JSONObject?
+    var settingID: String?
+  }
+  private let state: OSAllocatedUnfairLock<State>
+  /// Held while tokens are refreshed (a network call), so it's done once.
+  private let refreshing = NSLock()
   public let httpLog: HttpLog?
   private let session: URLSession
   private let apiBase: URL
@@ -52,8 +57,7 @@ public final class Backend: SyncBackend, @unchecked Sendable {
   public init(tokenStore: TokenStore, settingID: String? = nil, httpLog: HttpLog? = nil,
               apiBase: URL = Backend.apiBase, tokenURL: URL = Backend.tokenURL) {
     self.tokenStore = tokenStore
-    tokens = tokenStore.load()
-    _settingID = settingID
+    state = OSAllocatedUnfairLock(initialState: State(tokens: tokenStore.load(), settingID: settingID))
     self.httpLog = httpLog
     self.apiBase = apiBase
     self.tokenURL = tokenURL
@@ -66,11 +70,13 @@ public final class Backend: SyncBackend, @unchecked Sendable {
 
   /// Selects the speaker (X-Setting-Id).
   public var settingID: String? {
-    get { lock.withLock { _settingID } }
-    set { lock.withLock { _settingID = newValue } }
+    get { state.withLock { $0.settingID } }
+    set { state.withLock { $0.settingID = newValue } }
   }
 
-  public var isLoggedIn: Bool { lock.withLock { tokens != nil } }
+  private var tokens: JSONObject? { state.withLock { $0.tokens } }
+
+  public var isLoggedIn: Bool { tokens != nil }
 
   /// Cheap connectivity probe (the app does the same HEAD on the API base).
   public func reachable() -> Bool {
@@ -87,13 +93,16 @@ public final class Backend: SyncBackend, @unchecked Sendable {
   // MARK: Auth (Keycloak)
 
   public func login(username: String, password: String) throws {
-    try storeTokens(tokenRequest(["grant_type": "password", "username": username.trimmingCharacters(in: .whitespaces), "password": password]))
+    let new = try tokens(from: tokenRequest(["grant_type": "password", "username": username.trimmingCharacters(in: .whitespaces), "password": password]))
+    setTokens(new)
   }
 
-  public func logout() {
-    lock.withLock {
-      tokens = nil
-      tokenStore.save(nil)
+  public func logout() { setTokens(nil) }
+
+  private func setTokens(_ new: JSONObject?) {
+    state.withLock {
+      $0.tokens = new
+      tokenStore.save(new)
     }
   }
 
@@ -205,26 +214,24 @@ public final class Backend: SyncBackend, @unchecked Sendable {
     asList(try api("DELETE", "selections", ["contents": ids.map(apiID)]))
   }
 
-  public func get(_ path: String) throws -> Any? { try api("GET", path) }
+  public func get(_ path: String) throws -> (any Sendable)? { try api("GET", path) }
 
   // MARK: Internals
 
   private func object(_ path: String) throws -> JSONObject { try get(path) as? JSONObject ?? [:] }
   private func list(_ path: String) throws -> [JSONObject] { asList(try get(path)) }
-  private func asList(_ v: Any?) -> [JSONObject] { (v as? [Any])?.compactMap { $0 as? JSONObject } ?? [] }
+  private func asList(_ v: (any Sendable)?) -> [JSONObject] { (v as? [any Sendable])?.compactMap { $0 as? JSONObject } ?? [] }
 
   /// Ids are numbers in the API; keep them numeric when they are.
-  private func apiID(_ id: String) -> Any { Int(id).map { $0 as Any } ?? id }
+  private func apiID(_ id: String) -> any Sendable { Int(id).map { $0 as any Sendable } ?? id }
 
   private func seg(_ v: String) -> String {
     v.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")) ?? v
   }
 
-  private func api(_ verb: String, _ path: String, _ body: JSONObject? = nil, setting: String? = nil, retried: Bool = false) throws -> Any? {
-    let token: String? = try lock.withLock {
-      if let t = tokens, Int(Date().timeIntervalSince1970) >= t.int("expires_at") { try refresh() }
-      return tokens?.str("access_token")
-    }
+  private func api(_ verb: String, _ path: String, _ body: JSONObject? = nil, setting: String? = nil, retried: Bool = false) throws -> (any Sendable)? {
+    try refresh { Int(Date().timeIntervalSince1970) >= $0.int("expires_at") }
+    let token = tokens?.str("access_token")
     guard let url = URL(string: path, relativeTo: apiBase)?.absoluteURL else { throw BackendError("bad path \(path)") }
     var req = URLRequest(url: url, timeoutInterval: Self.apiTimeout)
     req.httpMethod = verb
@@ -238,7 +245,7 @@ public final class Backend: SyncBackend, @unchecked Sendable {
 
     if res.statusCode == HTTPStatus.unauthorized, token != nil, !retried {
       // Requests in flight together all get the 401: only the first refreshes.
-      try lock.withLock { if tokens?.str("access_token") == token { try refresh() } }
+      try refresh { $0.str("access_token") == token }
       return try api(verb, path, body, setting: setting, retried: true)
     }
     guard HTTPStatus.isSuccess(res.statusCode) else {
@@ -248,12 +255,29 @@ public final class Backend: SyncBackend, @unchecked Sendable {
     return text.isEmpty ? nil : try JSON.parse(data)
   }
 
-  private func refresh() throws {
-    guard let refreshToken = tokens?.str("refresh_token") else { throw BackendError("not logged in") }
+  /// Refreshes the tokens if they're still outdated once it's our turn.
+  private func refresh(if outdated: (JSONObject) -> Bool) throws {
+    guard let seen = tokens, outdated(seen) else { return }
+    try refreshing.withLock {
+      guard let old = tokens, outdated(old) else { return }
+      guard let refreshToken = old.str("refresh_token") else { throw BackendError("not logged in") }
+      try refresh(with: refreshToken)
+    }
+  }
+
+  private func refresh(with refreshToken: String) throws {
+    /// Unless the user logged out, or in again, in the meantime.
+    @Sendable func replace(_ new: JSONObject?) {
+      state.withLock {
+        guard $0.tokens?.str("refresh_token") == refreshToken else { return }
+        $0.tokens = new
+        tokenStore.save(new)
+      }
+    }
     do {
-      try storeTokens(tokenRequest(["grant_type": "refresh_token", "refresh_token": refreshToken]))
+      replace(try tokens(from: tokenRequest(["grant_type": "refresh_token", "refresh_token": refreshToken])))
     } catch let e as BackendError where HTTPStatus.isClientError(e.status ?? 0) {
-      logout()
+      replace(nil)
       throw BackendError("session expired, log in again", status: e.status)
     }
   }
@@ -277,20 +301,17 @@ public final class Backend: SyncBackend, @unchecked Sendable {
     return raw
   }
 
-  private func storeTokens(_ raw: JSONObject) throws {
+  /// The tokens to keep, from the server's answer.
+  private func tokens(from raw: JSONObject) throws -> JSONObject {
     guard let access = raw.str("access_token") else { throw BackendError("authentication failed: no access token") }
     let now = Int(Date().timeIntervalSince1970)
     let expiresIn = raw["expires_in"] == nil ? Self.defaultTokenLifetime : raw.int("expires_in")
-    let t: JSONObject = [
+    return [
       "access_token": access,
       "refresh_token": raw["refresh_token"] ?? NSNull(),
       "expires_at": now + expiresIn - Self.tokenMargin,
       "refresh_expires_at": now + raw.int("refresh_expires_in") - Self.tokenMargin,
     ]
-    lock.withLock {
-      tokens = t
-      tokenStore.save(t)
-    }
   }
 
   /// The API hands out URLs with raw spaces / accents (imgproxy URLs
@@ -309,10 +330,10 @@ public final class Backend: SyncBackend, @unchecked Sendable {
 
   // MARK: Transport + HTTP log
 
-  private func logEntry(_ req: URLRequest) -> [String: Any] {
+  private func logEntry(_ req: URLRequest) -> JSONObject {
     var headers = Self.appHeaders
     for (k, v) in req.allHTTPHeaderFields ?? [:] { headers[k] = v }
-    var request: [String: Any] = [
+    var request: JSONObject = [
       "method": req.httpMethod ?? "GET",
       "url": Redact.url(req.url?.absoluteString ?? ""),
       "headers": Redact.headers(headers),
@@ -358,7 +379,7 @@ public final class Backend: SyncBackend, @unchecked Sendable {
       let (data, response) = try box.wait(task: task, cancel: cancel)
       let res = Self.http(response)
       entry["duration_ms"] = millisecondsSince(started)
-      var r: [String: Any] = ["status": res.statusCode, "headers": responseHeaders(res)]
+      var r: JSONObject = ["status": res.statusCode, "headers": responseHeaders(res)]
       if let b = HttpLog.cap(Redact.body(data, contentType: res.value(forHTTPHeaderField: "Content-Type"))) { r["body"] = b }
       entry["response"] = r
       httpLog?.record(entry)
@@ -393,7 +414,7 @@ public final class Backend: SyncBackend, @unchecked Sendable {
       let res = Self.http(response)
       let type = res.value(forHTTPHeaderField: "Content-Type")
       entry["duration_ms"] = millisecondsSince(started)
-      var r: [String: Any] = ["status": res.statusCode, "headers": responseHeaders(res)]
+      var r: JSONObject = ["status": res.statusCode, "headers": responseHeaders(res)]
       if let b = HttpLog.fileBody(file, contentType: type) { r["body"] = b }
       let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
       r["streamed_bytes"] = size
@@ -416,13 +437,12 @@ private let cancelGrace = 5.0
 
 /// Waits for a URLSession completion handler, cancelling the task when the
 /// token is cancelled.
-final class ResultBox<T>: @unchecked Sendable {
+final class ResultBox<T: Sendable>: Sendable {
   private let sem = DispatchSemaphore(value: 0)
-  private var result: Result<T, Error>?
-  private let lock = NSLock()
+  private let result = OSAllocatedUnfairLock<Result<T, Error>?>(initialState: nil)
 
   func set(_ r: Result<T, Error>) {
-    lock.withLock { result = r }
+    result.withLock { $0 = r }
     sem.signal()
   }
 
@@ -436,6 +456,6 @@ final class ResultBox<T>: @unchecked Sendable {
         throw CancellationError()
       }
     }
-    return try lock.withLock { result! }.get()
+    return try result.withLock { $0! }.get()
   }
 }

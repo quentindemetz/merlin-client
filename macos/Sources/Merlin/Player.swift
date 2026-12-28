@@ -155,8 +155,7 @@ final class Player {
     ]
     if let artist = track.artist { info[MPMediaItemPropertyArtist] = artist }
     if let image = artwork {
-      let shared = Handoff(value: image)
-      info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in shared.value } // called off the main thread
+      info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in image } // called off the main thread
     }
     MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused

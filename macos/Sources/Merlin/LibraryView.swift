@@ -452,7 +452,7 @@ struct LocalCover: View {
     .task(id: "\(url?.path ?? "")#\(version)") {
       guard let url else { image = nil; return }
       let pixels = Int(size * 2)
-      image = await Task.detached { Self.thumbnail(url, pixels) }.value
+      image = await inBackground { Self.thumbnail(url, pixels) }
     }
   }
 

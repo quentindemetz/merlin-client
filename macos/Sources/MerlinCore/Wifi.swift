@@ -16,7 +16,7 @@ public protocol SyncWifi: AnyObject {
 ///    switches the speaker on and presses Wifi / Transfert) and join it.
 /// 3. restore      — whatever the outcome, forget the speaker network and
 ///    reconnect to the remembered one.
-public final class Wifi: SyncWifi, @unchecked Sendable {
+public final class Wifi: SyncWifi {
   public static let speakerSubnet = "192.168.4."
   public static let ask = "Switch the speaker on and press its Wifi / Transfert button"
 

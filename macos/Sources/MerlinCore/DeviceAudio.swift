@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The library keeps files as they were imported; devices get converted
 /// copies when they need one. The speaker needs MP3 at 44.1 kHz and at most
@@ -6,10 +7,10 @@ import Foundation
 /// the iPod needs MP3 (copies are 256k). Copies are cached by track id in
 /// cacheDir/<device>/, made again only when the original is newer, and made
 /// several at a time.
-public struct DeviceAudio {
+public struct DeviceAudio: Sendable {
   public enum Device: String, Sendable { case speaker, ipod }
 
-  public struct Result {
+  public struct Result: Sendable {
     /// Track id -> the file to send.
     public var files: [String: URL] = [:]
     /// Track id -> why it couldn't be converted.
@@ -39,7 +40,7 @@ public struct DeviceAudio {
   /// title of the last one. Called from several threads, one at a time.
   public func files(for tracks: [MediaLibrary.Track], device: Device, cancel: CancelToken? = nil,
                     onConverted: (@Sendable (Int, Int, String) -> Void)? = nil,
-                    say: @escaping (String) -> Void = { _ in }) throws -> Result {
+                    say: @escaping @Sendable (String) -> Void = { _ in }) throws -> Result {
     var result = Result()
     var todo: [MediaLibrary.Track] = []
     for t in tracks {
@@ -59,27 +60,23 @@ public struct DeviceAudio {
     let target = device == .speaker ? "the speaker" : "the iPod"
     say("Converting \(todo.count) file(s) to MP3 for \(target)…")
     onConverted?(0, todo.count, "")
-    let lock = NSLock() // guards done, outcomes and say
-    // Safe: say is only called under the lock, and conversions only share
-    // the library's files.
-    nonisolated(unsafe) let say = say, converter = self
-    nonisolated(unsafe) var done = 0
-    nonisolated(unsafe) var outcomes: [String: Swift.Result<URL, Error>] = [:]
-    DispatchQueue.concurrentPerform(iterations: todo.count) { [todo] i in
-      let t = todo[i]
+    // Reports are made under the lock, so they come one at a time and in order.
+    let done = OSAllocatedUnfairLock(initialState: 0)
+    let total = todo.count
+    let outcomes = concurrentMap(todo) { t in
       let outcome: Swift.Result<URL, Error> = Swift.Result {
         try cancel.check()
-        return try converter.convert(t, device)
+        return try convert(t, device)
       }
-      lock.withLock {
-        outcomes[t.id] = outcome
+      done.withLock { done in
         done += 1
-        onConverted?(done, todo.count, t.title)
-        if case .success = outcome { say("  converted \(done)/\(todo.count): \(t.title)") }
+        onConverted?(done, total, t.title)
+        if case .success = outcome { say("  converted \(done)/\(total): \(t.title)") }
       }
+      return outcome
     }
-    for t in todo {
-      switch outcomes[t.id] {
+    for (t, outcome) in zip(todo, outcomes) {
+      switch outcome {
       case .success(let url):
         result.files[t.id] = url
         result.converted += 1
@@ -88,8 +85,6 @@ public struct DeviceAudio {
       case .failure(let e):
         result.failed[t.id] = e.userMessage
         say("  warning: couldn't convert \(t.title): \(e.userMessage)")
-      case nil:
-        break
       }
     }
     return result

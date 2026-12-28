@@ -1,15 +1,29 @@
 import Foundation
 
 /// API responses are used as loosely typed dictionaries, like the Ruby hashes
-/// they replace: the catalog has many optional, shape-shifting fields.
-public typealias JSONObject = [String: Any]
+/// they replace: the catalog has many optional, shape-shifting fields. The
+/// values are plain data (strings, numbers, null, arrays, objects), so they can
+/// go from one thread to another.
+public typealias JSONObject = [String: any Sendable]
 
 public enum JSON {
-  public static func parse(_ data: Data) throws -> Any {
-    try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+  public static func parse(_ data: Data) throws -> any Sendable {
+    plain(try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]))
   }
 
-  public static func parse(_ text: String) throws -> Any {
+  /// Foundation's JSON objects as Swift values, which the compiler knows are
+  /// safe to share between threads.
+  private static func plain(_ value: Any) -> any Sendable {
+    switch value {
+    case let object as [String: Any]: return object.mapValues(plain)
+    case let array as [Any]: return array.map(plain)
+    case let string as String: return string
+    case let number as NSNumber: return number
+    default: return NSNull()
+    }
+  }
+
+  public static func parse(_ text: String) throws -> any Sendable {
     try parse(Data(text.utf8))
   }
 
@@ -44,7 +58,7 @@ public enum JSON {
   }
 }
 
-extension Dictionary where Key == String, Value == Any {
+extension Dictionary where Key == String, Value == any Sendable {
   /// A string (numbers are converted), nil when missing or null.
   public func str(_ key: String) -> String? {
     switch self[key] {

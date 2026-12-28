@@ -60,8 +60,8 @@ public struct SpeakerPurchase: Equatable, Sendable {
 /// Merlin lets a speaker have 120 titles waiting to be sent (measured), and
 /// refuses additions that don't fit its free space, so episodes go in
 /// batches that adapt to both.
-/// Blocking: run it off the main thread.
-public final class PurchaseImporter: @unchecked Sendable {
+/// Blocking: make it and run it on one background thread.
+public final class PurchaseImporter {
   public struct Speaker: Equatable, Sendable {
     public let id: String
     public let name: String

@@ -121,7 +121,7 @@ public enum SigV4 {
 
 /// A bucket on Amazon S3. Requests are signed with SigV4; uploads stream
 /// from disk with an unsigned payload, protected by Content-MD5.
-public final class S3Client: ObjectStore, @unchecked Sendable {
+public final class S3Client: ObjectStore, Sendable {
   public let bucket: String
   public let region: String
   private let credentials: AWSCredentials
@@ -252,7 +252,7 @@ public final class S3Client: ObjectStore, @unchecked Sendable {
     return data
   }
 
-  private func wait<T>(_ box: ResultBox<T>, _ task: URLSessionTask, _ cancel: CancelToken?, tick: (() -> Void)? = nil) throws -> T {
+  private func wait<T: Sendable>(_ box: ResultBox<T>, _ task: URLSessionTask, _ cancel: CancelToken?, tick: (() -> Void)? = nil) throws -> T {
     do {
       return try box.wait(task: task, cancel: cancel, tick: tick)
     } catch let error as URLError {

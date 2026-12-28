@@ -214,7 +214,7 @@ struct IPodStartView: View {
     .task(id: [device?.id ?? "", String(app.ipodVersion)]) {
       status = nil
       guard let device else { return }
-      status = await Task.detached { IPodStatus.read(device) }.value
+      status = await inBackground { IPodStatus.read(device) }
     }
   }
 
@@ -356,7 +356,7 @@ struct NoIPodView: View {
     }
     .task {
       while !Task.isCancelled {
-        let found = await Task.detached { IPodUSB.connected() }.value
+        let found = await inBackground { IPodUSB.connected() }
         if found != usb { usb = found }
         try? await Task.sleep(for: .seconds(2))
       }
@@ -366,9 +366,9 @@ struct NoIPodView: View {
   private func mount(_ ipod: IPodUSB) {
     mounting = true
     Task {
-      let error: String? = await Task.detached {
+      let error: String? = await inBackground {
         do { try ipod.mount(); return nil } catch { return error.userMessage }
-      }.value
+      }
       mounting = false
       if let error { app.fail(error) }
       app.refreshIPods()

@@ -141,7 +141,7 @@ struct CatalogSection: Identifiable {
 
 /// Loads data off the main thread, keyed by `key`; `reload()` fetches again.
 @MainActor @Observable
-final class Loader<T> {
+final class Loader<T: Sendable> {
   var value: T?
   var error: String?
   var generation = 0
@@ -150,15 +150,15 @@ final class Loader<T> {
 }
 
 /// Shows a spinner, then the content, or the error with a retry button.
-struct Loading<T, Content: View>: View {
+struct Loading<T: Sendable, Content: View>: View {
   let key: AnyHashable
   let label: String
-  let load: () throws -> T
+  let load: @Sendable () throws -> T
   @ViewBuilder let content: (T, Loader<T>) -> Content
 
   @ViewState private var loader = Loader<T>()
 
-  init(key: AnyHashable, _ label: String, load: @escaping () throws -> T, @ViewBuilder content: @escaping (T, Loader<T>) -> Content) {
+  init(key: AnyHashable, _ label: String, load: @escaping @Sendable () throws -> T, @ViewBuilder content: @escaping (T, Loader<T>) -> Content) {
     self.key = key
     self.label = label
     self.load = load
@@ -183,7 +183,7 @@ struct Loading<T, Content: View>: View {
     }
     .task(id: [key, AnyHashable(loader.generation)]) {
       let load = load
-      let result = await inBackground(load)
+      let result = await inBackground { Result { try load() } }
       switch result {
       case .success(let v):
         loader.value = v

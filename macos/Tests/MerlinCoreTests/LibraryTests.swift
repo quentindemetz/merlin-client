@@ -392,7 +392,7 @@ final class StubCatalog: CatalogSource {
     let src = dir.appendingPathComponent("a.mp3")
     try silentMP3(frames: 5).write(to: src)
     try lib.importFile(src, into: .folder(f.id), media: TaggedMedia())
-    var plan: JSONObject = ["playlistText": "[]", "fileList": []]
+    var plan: JSONObject = ["playlistText": "[]", "fileList": [JSONObject]()]
     try SpeakerPlaylist(library: lib, settingID: "s1", coverDir: dir.appendingPathComponent("c"), media: TaggedMedia()).build(&plan)
     let tree = try JSON.parse(plan["playlistText"] as! String) as! [JSONObject]
     #expect(tree.map { $0.str("title") } == ["Histoires"])
@@ -443,7 +443,7 @@ final class StubCatalog: CatalogSource {
     #expect(try Data(contentsOf: URL(fileURLWithPath: official.str("path")!)) == Data(contentsOf: bundled))
 
     // Same uuids next time: the speaker keeps its sections.
-    var again: JSONObject = ["playlistText": server, "fileList": []]
+    var again: JSONObject = ["playlistText": server, "fileList": [JSONObject]()]
     try SpeakerPlaylist(library: lib, settingID: "s1", coverDir: covers, media: TaggedMedia()).build(&again)
     let tree2 = try JSON.parse(again["playlistText"] as! String) as! [JSONObject]
     #expect(tree2.map { $0.str("uuid") } == tree.map { $0.str("uuid") })
@@ -470,7 +470,7 @@ final class StubCatalog: CatalogSource {
     ]]
     try SpeakerPlaylist(library: lib, settingID: "s1", coverDir: covers, media: TaggedMedia()).build(&first)
 
-    var later: JSONObject = ["playlistText": #"[{"uuid":"fav","title":"Merlin_favorite","favorite":1,"child":[]}]"#, "fileList": []]
+    var later: JSONObject = ["playlistText": #"[{"uuid":"fav","title":"Merlin_favorite","favorite":1,"child":[]}]"#, "fileList": [JSONObject]()]
     try SpeakerPlaylist(library: lib, settingID: "s1", coverDir: covers, media: TaggedMedia()).build(&later)
     let tree = try JSON.parse(later["playlistText"] as! String) as! [JSONObject]
     #expect(tree.map { $0.str("uuid") } == ["sec-h", "sec-l", "fav"])
@@ -520,7 +520,7 @@ final class StubCatalog: CatalogSource {
       try silentMP3(frames: 5).write(to: src)
       try lib.importFile(src, into: .folder(mixed.id), media: TaggedMedia(cover: true, coverRGB: rgb))
     }
-    var plan: JSONObject = ["playlistText": Self.serverTree, "fileList": []]
+    var plan: JSONObject = ["playlistText": Self.serverTree, "fileList": [JSONObject]()]
     let covers = dir.appendingPathComponent("c")
     try SpeakerPlaylist(library: lib, settingID: "s1", coverDir: covers, media: TaggedMedia()).build(&plan)
 

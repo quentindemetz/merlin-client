@@ -13,7 +13,7 @@ import Foundation
 ///
 /// Thread-safe; file work (probing, transcoding, downloading) happens
 /// outside the database lock.
-public final class MediaLibrary: @unchecked Sendable {
+public final class MediaLibrary: Sendable {
   public static let databaseName = "Library.sqlite"
   static let schemaVersion = 2
   public static let defaultSections = ["Histoires", "Musique", "Documentaires"]

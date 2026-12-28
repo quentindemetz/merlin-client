@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// files are MP3, 44.1 kHz, mono 64 kbps or stereo 128 kbps, each with a
 /// 128x128 JPEG cover. MP3s already in that range are copied untouched;
 /// anything else is transcoded with ffmpeg (macOS can't encode MP3 itself).
-public protocol MediaTools {
+public protocol MediaTools: Sendable {
   func probe(_ path: URL) throws -> MediaInfo
   func prepareAudio(_ src: URL, _ dest: URL, _ info: MediaInfo) throws -> ImportAction
   /// Any audio file -> MP3 at kbps (44.1 kHz), keeping the tags.

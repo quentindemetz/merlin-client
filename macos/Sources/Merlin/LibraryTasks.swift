@@ -128,16 +128,10 @@ final class LibraryTasks {
     }
     guard !ids.isEmpty, let backend = app?.backend else { return }
     Task {
-      let sizes = await Task.detached { () -> [String: Int64] in
-        let lock = NSLock()
-        nonisolated(unsafe) var out: [String: Int64] = [:]
-        DispatchQueue.concurrentPerform(iterations: ids.count) { i in
-          guard let c = try? backend.content(ids[i]) else { return }
-          let size = CatalogImporter.size(c)
-          if size > 0 { lock.withLock { out[ids[i]] = size } }
-        }
-        return out
-      }.value
+      let found = await inBackground {
+        concurrentMap(ids) { id in (try? backend.content(id)).map(CatalogImporter.size) ?? 0 }
+      }
+      let sizes = Dictionary(zip(ids, found).filter { $0.1 > 0 }, uniquingKeysWith: { a, _ in a })
       for i in pending.indices where pending[i].expected == 0 {
         if let id = pending[i].catalogID, let size = sizes[id] { pending[i].expected = size }
       }
@@ -164,7 +158,7 @@ final class LibraryTasks {
         currentReceived = 0
         currentExpected = job.expected
         let jobID = job.id
-        let result = await Task.detached { () -> Result<Outcome, Error> in
+        let result = await inBackground { () -> Result<Outcome, Error> in
           Result { try Self.perform(job.work, library: library, backend: backend, speakers: speakers, cancel: cancel,
                                     say: { msg in Task { @MainActor in self.detail = msg } },
                                     expect: { n in Task { @MainActor in
@@ -175,7 +169,7 @@ final class LibraryTasks {
                                       self.currentReceived = received
                                       self.currentExpected = max(self.currentExpected, end)
                                     } }) }
-        }.value
+        }
         let moved = max(currentExpected, currentReceived)
         bytesDone += moved
         if job.catalogID != nil, currentReceived > 0 {

@@ -1,11 +1,12 @@
 import Foundation
+import os
 
 /// Local state: ~/.config/merlin by default (override with $MERLIN_HOME):
 /// login, selected speaker, settings, logs, pending reports and caches.
-public final class Config: @unchecked Sendable {
+public final class Config: Sendable {
   public let home: URL
-  private let lock = NSLock()
-  private var cachedSettings: JSONObject?
+  /// config.json's content, once read.
+  private let cachedSettings = OSAllocatedUnfairLock<JSONObject?>(initialState: nil)
 
   public init(home: URL? = nil) {
     if let home {
@@ -29,20 +30,22 @@ public final class Config: @unchecked Sendable {
   public var isolationStateURL: URL { home.appendingPathComponent("isolation.json") }
 
   public var settings: JSONObject {
-    lock.withLock {
-      if let cachedSettings { return cachedSettings }
-      let url = home.appendingPathComponent("config.json")
-      let parsed = (try? Data(contentsOf: url)).flatMap { try? JSON.parse($0) as? JSONObject } ?? [:]
-      cachedSettings = parsed
-      return parsed
-    }
+    cachedSettings.withLock { load(&$0) }
+  }
+
+  private func load(_ cached: inout JSONObject?) -> JSONObject {
+    if let cached { return cached }
+    let url = home.appendingPathComponent("config.json")
+    let parsed = (try? Data(contentsOf: url)).flatMap { try? JSON.parse($0) as? JSONObject } ?? [:]
+    cached = parsed
+    return parsed
   }
 
   public func saveSettings(_ values: JSONObject) {
-    var merged = settings
-    for (k, v) in values { merged[k] = v }
-    lock.withLock {
-      cachedSettings = merged
+    // Merged under the lock, so two saves at once both count.
+    cachedSettings.withLock { cached in
+      let merged = load(&cached).merging(values) { _, new in new }
+      cached = merged
       try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
       try? JSON.data(merged, pretty: true).write(to: home.appendingPathComponent("config.json"), options: .atomic)
     }
@@ -50,7 +53,7 @@ public final class Config: @unchecked Sendable {
 }
 
 /// Persists OAuth tokens (never the password) in a 0600 JSON file.
-public struct TokenStore {
+public struct TokenStore: Sendable {
   public let url: URL
 
   public func load() -> JSONObject? {

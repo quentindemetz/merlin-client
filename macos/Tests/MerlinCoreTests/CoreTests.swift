@@ -108,7 +108,7 @@ import Testing
 
 @Suite struct RedactTests {
   @Test func nestedKeysInAnyCaseStyle() {
-    let out = Redact.value(["access_token": "a", "refreshToken": "b", "speaker": ["speaker_name": "Lou", "id": 7]]) as! JSONObject
+    let out = Redact.value(["access_token": "a", "refreshToken": "b", "speaker": ["speaker_name": "Lou", "id": 7] as JSONObject] as JSONObject) as! JSONObject
     #expect(out.str("access_token") == "[REDACTED]")
     #expect(out.str("refreshToken") == "[REDACTED]")
     #expect(out.obj("speaker")?.str("speaker_name") == "[REDACTED]")
@@ -135,7 +135,7 @@ import Testing
 
   @Test func formAndURL() {
     let form = Redact.body(Data("grant_type=refresh_token&refresh_token=xyz&client_id=app".utf8),
-                           contentType: "application/x-www-form-urlencoded") as! [String: Any]
+                           contentType: "application/x-www-form-urlencoded") as! JSONObject
     #expect(form["refresh_token"] as? String == "[REDACTED]")
     #expect(form["client_id"] as? String == "app")
     #expect(Redact.url("https://cdn/x.mp3?X-Amz-Signature=abc&w=1").contains("X-Amz-Signature=%5BREDACTED%5D&w=1")

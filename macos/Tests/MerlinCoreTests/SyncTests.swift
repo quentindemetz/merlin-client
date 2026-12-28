@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import MerlinCore
 
@@ -85,8 +86,9 @@ final class FakeIsolation: TrafficFilter {
 }
 
 final class Captured: SyncOutput {
-  var text = ""
-  func print(_ s: String) { text += s }
+  private let printed = Locked("")
+  var text: String { printed.value }
+  func print(_ s: String) { printed.mutate { $0 += s } }
 }
 
 struct FakeMedia: MediaTools {
@@ -127,10 +129,10 @@ final class SyncTests {
       "fileList": [
         ["type": "audio", "url": "https://cdn/a1.mp3", "filename": "a1.mp3", "title": "Le loup", "filesize": 250_000],
         ["type": "image", "url": "https://cdn/u1.jpg", "filename": "u1.jpg", "title": "Contes"],
-      ],
+      ] as [JSONObject],
       "playlistText": playlist,
       "time_slot": ["weekDayActive": true, "weekDayStart": "07:30", "weekDayStop": "19:45",
-                    "weekEndActive": false, "weekEndStart": "08:00", "weekEndStop": "20:00"],
+                    "weekEndActive": false, "weekEndStart": "08:00", "weekEndStop": "20:00"] as JSONObject,
       "pendingSsid": "Home", "pendingPassword": "pw",
     ]
     backend = StubBackend(plan: plan, contents: ["https://cdn/a1.mp3": audio, "https://cdn/u1.jpg": Data("JPEGDATA".utf8)], net: net)
@@ -149,9 +151,10 @@ final class SyncTests {
     return t
   }
 
-  func sync(out: Captured = Captured(), ackTimeout: Double = Speaker.ackTimeout, port: Int? = nil, logger: ((String) -> Void)? = nil,
+  func sync(out: Captured = Captured(), ackTimeout: Double = Speaker.ackTimeout, port: Int? = nil,
+            logger: (@Sendable (String) -> Void)? = nil,
             wifi: SyncWifi? = nil, isolation: TrafficFilter? = nil, content: SpeakerPlanContent? = nil, checkAll: Bool = false,
-            onTransferEnd: ((JSONObject) -> Void)? = nil, onProgress: ((SyncProgress) -> Void)? = nil,
+            onTransferEnd: ((JSONObject) -> Void)? = nil, onProgress: (@Sendable (SyncProgress) -> Void)? = nil,
             timing: Sync.Timing = SyncTests.fast) -> Sync {
     Sync(backend: backend, cacheDir: dir, wifi: wifi ?? NoWifi(net),
          speaker: SpeakerOptions(host: "127.0.0.1", port: port ?? fake.port, logger: logger, ackTimeout: ackTimeout),
@@ -378,7 +381,7 @@ final class SyncTests {
   }
 
   /// The files whose contents a sync had the speaker compare, playlist aside.
-  func compared(_ make: (@escaping (String) -> Void) -> Sync) throws -> [String] {
+  func compared(_ make: (@escaping @Sendable (String) -> Void) -> Sync) throws -> [String] {
     let lines = Locked<[String]>([])
     try make { m in lines.mutate { $0.append(m) } }.run()
     return lines.value.filter { $0.contains("-> search_file") && $0.contains("verify=true") }
@@ -490,7 +493,7 @@ final class SyncTests {
   }
 
   /// Every state a sync goes through, repeats aside.
-  func progress(of make: (@escaping (SyncProgress) -> Void) -> Sync) -> (all: [SyncProgress], error: Error?) {
+  func progress(of make: (@escaping @Sendable (SyncProgress) -> Void) -> Sync) -> (all: [SyncProgress], error: Error?) {
     let seen = Locked<[SyncProgress]>([])
     let sync = make { p in seen.mutate { $0.append(p) } }
     do { try sync.run() } catch { return (seen.value, error) }
@@ -603,10 +606,9 @@ final class SyncTests {
   }
 }
 
-final class Locked<T>: @unchecked Sendable {
-  private let lock = NSLock()
-  private var v: T
-  init(_ v: T) { self.v = v }
-  var value: T { lock.withLock { v } }
-  func mutate(_ f: (inout T) -> Void) { lock.withLock { f(&v) } }
+final class Locked<T: Sendable>: Sendable {
+  private let state: OSAllocatedUnfairLock<T>
+  init(_ v: T) { state = OSAllocatedUnfairLock(initialState: v) }
+  var value: T { state.withLock { $0 } }
+  func mutate(_ f: @Sendable (inout T) -> Void) { state.withLock { f(&$0) } }
 }

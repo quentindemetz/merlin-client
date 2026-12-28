@@ -13,8 +13,9 @@ extension Backend: CatalogSource {}
 /// Downloads Merlin catalog episodes into the library. An episode goes into
 /// the folder of its collection (made on first use, with the collection's
 /// cover); one without a collection goes to "Épisodes Merlin". Episodes
-/// already in the library are skipped. Blocking: run it off the main thread.
-public final class CatalogImporter: @unchecked Sendable {
+/// already in the library are skipped. Blocking: make it and run it on one
+/// background thread.
+public final class CatalogImporter {
   /// Longer than this isn't a file extension.
   private static let maxExtensionLength = 4
 
@@ -35,7 +36,6 @@ public final class CatalogImporter: @unchecked Sendable {
   private let source: CatalogSource
   private let cancel: CancelToken?
   private let say: (String) -> Void
-  private let lock = NSLock()
 
   /// Bytes this importer expects to download (a collection's missing
   /// episodes, or one episode), when the catalog says.
@@ -90,16 +90,14 @@ public final class CatalogImporter: @unchecked Sendable {
 
     let ext = URL(string: Backend.lenientURL(audioURL))?.pathExtension.lowercased()
     let episode = c.int("episode")
-    let track = try lock.withLock {
-      // Another import may have added it meanwhile.
-      if library.merlinContentIDs().contains(id) { return nil as MediaLibrary.Track? }
-      return try library.insertTrack(folderID: folderID, title: title, artist: c.text("author"),
-                                     episode: episode > 0 ? episode : nil, duration: c["duration"] == nil ? nil : c.int("duration"),
-                                     audio: audio, ext: ext?.isEmpty == false && ext!.count <= Self.maxExtensionLength ? ext! : "mp3",
-                                     cover: hasCover ? cover : nil, source: .merlin, sourceID: id, sourceName: nil,
-                                     position: episode > 0 ? episode - 1 : nil)
-    }
-    return track.map { .added($0.id) } ?? .alreadyThere
+    // Another import may have added it meanwhile.
+    if library.merlinContentIDs().contains(id) { return .alreadyThere }
+    let track = try library.insertTrack(folderID: folderID, title: title, artist: c.text("author"),
+                                        episode: episode > 0 ? episode : nil, duration: c["duration"] == nil ? nil : c.int("duration"),
+                                        audio: audio, ext: ext?.isEmpty == false && ext!.count <= Self.maxExtensionLength ? ext! : "mp3",
+                                        cover: hasCover ? cover : nil, source: .merlin, sourceID: id, sourceName: nil,
+                                        position: episode > 0 ? episode - 1 : nil)
+    return .added(track.id)
   }
 
   /// Every episode of a collection, in episode order.
@@ -147,10 +145,8 @@ public final class CatalogImporter: @unchecked Sendable {
       let full = (try? source.collection(id)) ?? col
       return try folder(collection: full.isEmpty ? col : full, id: id)
     }
-    return try lock.withLock {
-      if let f = library.folders().first(where: { $0.source == .merlin && $0.sourceID == nil }) { return f }
-      return try library.addFolder(MediaLibrary.looseEpisodesFolder, section: MediaLibrary.defaultSections[0], source: .merlin)
-    }
+    if let f = library.folders().first(where: { $0.source == .merlin && $0.sourceID == nil }) { return f }
+    return try library.addFolder(MediaLibrary.looseEpisodesFolder, section: MediaLibrary.defaultSections[0], source: .merlin)
   }
 
   private func folder(collection col: JSONObject, id: String) throws -> MediaLibrary.Folder {
@@ -158,11 +154,8 @@ public final class CatalogImporter: @unchecked Sendable {
     let cover = library.scratchURL("jpg")
     defer { try? FileManager.default.removeItem(at: cover) }
     let hasCover = fetchImage(CatalogFormat.imageURL(col), to: cover)
-    return try lock.withLock {
-      if let f = library.merlinFolder(collection: id) { return f }
-      return try library.addFolder(col.text("title") ?? "Collection", section: MediaLibrary.defaultSections[0], source: .merlin,
-                                   sourceID: id, cover: hasCover ? cover : nil)
-    }
+    return try library.addFolder(col.text("title") ?? "Collection", section: MediaLibrary.defaultSections[0], source: .merlin,
+                                 sourceID: id, cover: hasCover ? cover : nil)
   }
 
   /// Covers are nice to have: a failed download only means no cover.

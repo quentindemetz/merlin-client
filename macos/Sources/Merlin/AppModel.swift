@@ -14,17 +14,6 @@ enum SidebarItem: String, Hashable {
   var needsAccount: Bool { self == .catalog || self == .search || self == .purchases }
 }
 
-/// A value made on one thread and then only used by another, which the
-/// compiler can't see for itself (e.g. parsed JSON).
-struct Handoff<T>: @unchecked Sendable { let value: T }
-
-/// Runs blocking work off the main thread.
-@MainActor
-func inBackground<T>(_ work: @escaping () throws -> T) async -> Result<T, Error> {
-  let work = Handoff(value: work)
-  return await Task.detached { Handoff(value: Result { try work.value() }) }.value.value
-}
-
 struct StatusMessage: Equatable {
   enum Kind { case ok, error, busy }
   let kind: Kind
@@ -161,10 +150,10 @@ final class AppModel {
   /// Runs blocking work off the main thread. While it runs, `label` is shown
   /// in the status bar; errors become a red status message and nil.
   @discardableResult
-  func perform<T>(_ label: String? = nil, _ work: @escaping () throws -> T) async -> T? {
+  func perform<T: Sendable>(_ label: String? = nil, _ work: @escaping @Sendable () throws -> T) async -> T? {
     let busy = label.map { StatusMessage(kind: .busy, text: $0) }
     if let busy { status = busy }
-    let result = await inBackground(work)
+    let result = await inBackground { Result { try work() } }
     if let busy, status == busy { status = nil }
     switch result {
     case .success(let value): return value
@@ -319,17 +308,10 @@ final class AppModel {
     let todo = ids.filter { packEpisodes[$0] == nil }
     guard !todo.isEmpty else { return }
     let backend = backend
-    let found = await Task.detached { () -> [String: [String]] in
-      let lock = NSLock()
-      nonisolated(unsafe) var out: [String: [String]] = [:]
-      DispatchQueue.concurrentPerform(iterations: todo.count) { i in
-        guard let pack = try? backend.ownedPack(todo[i]) else { return }
-        let episodes = pack.objs("contents").compactMap { $0.id("id") }
-        lock.withLock { out[todo[i]] = episodes }
-      }
-      return out
-    }.value
-    packEpisodes.merge(found) { _, new in new }
+    let found = await inBackground {
+      concurrentMap(todo) { id in (try? backend.ownedPack(id))?.objs("contents").compactMap { $0.id("id") } }
+    }
+    for (id, episodes) in zip(todo, found) { if let episodes { packEpisodes[id] = episodes } }
   }
 
   /// Runs a quick library change; errors go to the status bar.
@@ -445,10 +427,10 @@ final class AppModel {
     guard !devices.isEmpty, ipodSession?.isRunning != true else { return }
     let store = IPodSnapshotStore(dir: config.ipodsDir)
     Task {
-      ipodSnapshots = await Task.detached {
+      ipodSnapshots = await inBackground {
         for d in devices { try? store.save(IPodSnapshot.read(d)) }
         return store.load()
-      }.value
+      }
     }
   }
 
@@ -470,7 +452,7 @@ final class AppModel {
     let url = device.mountPoint
     let store = IPodSnapshotStore(dir: config.ipodsDir)
     Task {
-      let error: String? = await Task.detached {
+      let error: String? = await inBackground {
         // Finder may have changed it since it was mounted.
         try? store.save(IPodSnapshot.read(device))
         do {
@@ -479,9 +461,9 @@ final class AppModel {
         } catch {
           return error.localizedDescription
         }
-      }.value
+      }
       if let error { fail("Couldn't eject \(device.volumeName): \(error)") } else { notify("\(device.volumeName) ejected — you can unplug it") }
-      ipodSnapshots = await Task.detached { store.load() }.value
+      ipodSnapshots = await inBackground { store.load() }
       refreshIPods()
     }
   }

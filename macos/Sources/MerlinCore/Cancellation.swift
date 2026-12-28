@@ -1,17 +1,17 @@
 import Foundation
+import os
 
 /// Cooperative cancellation for the blocking sync code (the Ruby version used
 /// Thread#raise(Interrupt)). Every wait checks it, so aborting takes effect
 /// within a fraction of a second; it surfaces as a `CancellationError`.
-public final class CancelToken: @unchecked Sendable {
-  private let lock = NSLock()
-  private var cancelled = false
+public final class CancelToken: Sendable {
+  private let cancelled = OSAllocatedUnfairLock(initialState: false)
 
   public init() {}
 
-  public var isCancelled: Bool { lock.withLock { cancelled } }
+  public var isCancelled: Bool { cancelled.withLock { $0 } }
 
-  public func cancel() { lock.withLock { cancelled = true } }
+  public func cancel() { cancelled.withLock { $0 = true } }
 
   public func check() throws {
     if isCancelled { throw CancellationError() }

@@ -16,7 +16,7 @@ public protocol NetworkControl: AnyObject {
 /// This Mac's Wi-Fi. Since macOS 14 the current network name and scan results
 /// are only available to apps granted Location Services: this app asks for it
 /// itself (see LocationPermission), no separate helper needed.
-public final class MacNetwork: NetworkControl, @unchecked Sendable {
+public final class MacNetwork: NetworkControl, Sendable {
   public init() {}
 
   private var wifi: CWInterface? { CWWiFiClient.shared().interface() }

@@ -79,7 +79,7 @@ public enum BackupKeychain {
 /// by size and MD5 (the ETag), so only new or changed files are sent; files
 /// the library no longer refers to are deleted once the new database is up
 /// (the bucket's versioning keeps them for a while).
-public final class LibraryBackup: @unchecked Sendable {
+public final class LibraryBackup: Sendable {
   public struct Progress: Sendable {
     public enum Phase: Sendable { case checking, transferring, finishing }
     public var phase: Phase
@@ -132,14 +132,16 @@ public final class LibraryBackup: @unchecked Sendable {
   let prefix: String
   let indexDir: URL
   let cancel: CancelToken?
-  public var onProgress: ((Progress) -> Void)?
+  private let onProgress: (@Sendable (Progress) -> Void)?
 
   /// indexDir: where the MD5s of local files are cached between runs.
-  public init(store: ObjectStore, prefix: String = "", indexDir: URL, cancel: CancelToken? = nil) {
+  public init(store: ObjectStore, prefix: String = "", indexDir: URL, cancel: CancelToken? = nil,
+              onProgress: (@Sendable (Progress) -> Void)? = nil) {
     self.store = store
     self.prefix = prefix
     self.indexDir = indexDir
     self.cancel = cancel
+    self.onProgress = onProgress
   }
 
   var filesPrefix: String { prefix + "files/" }

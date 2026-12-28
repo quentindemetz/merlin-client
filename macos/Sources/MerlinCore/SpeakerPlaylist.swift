@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Rewrites a synchro plan before it goes to the speaker (Sync calls it
 /// right after Merlin answers).
@@ -18,7 +19,7 @@ public protocol SpeakerPlanContent {
 /// "Dernier ajouts", a flat list of the newest tracks (same uuids as in
 /// their folders). Every node needs a <uuid>.jpg cover and every track a
 /// <uuid>.mp3; the 128x128 covers are made in coverDir for each sync.
-public struct SpeakerPlaylist: SpeakerPlanContent {
+public struct SpeakerPlaylist: SpeakerPlanContent, Sendable {
   /// Ends a shortened title.
   static let ellipsis = "..."
   static let titleBytes = 63 // longest title the server sends; it shortens with "..."
@@ -169,12 +170,11 @@ public struct SpeakerPlaylist: SpeakerPlanContent {
     }
 
     let synced = library.syncedFolders(target)
-    var messages: [String] = []
-    let lock = NSLock()
+    let messages = OSAllocatedUnfairLock<[String]>(initialState: [])
     let sendable = try audio.files(for: synced.flatMap(\.1), device: .speaker, cancel: cancel, onConverted: onConverted) { msg in
-      lock.withLock { messages.append(msg) }
+      messages.withLock { $0.append(msg) }
     }
-    messages.forEach(say)
+    messages.withLock { $0 }.forEach(say)
     audio.prune(keeping: Set(library.allTracks().map(\.id)))
 
     var summary = Summary()

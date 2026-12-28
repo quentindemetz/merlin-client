@@ -4,7 +4,7 @@ import Foundation
 import Testing
 
 /// A bucket in memory, with the calls made to it.
-final class MemoryStore: ObjectStore, @unchecked Sendable {
+final class MemoryStore: ObjectStore, Sendable {
   let objects = Locked<[String: Data]>([:])
   let puts = Locked<[String]>([])
   let deletes = Locked<[String]>([])

@@ -63,13 +63,15 @@ final class BackupModel {
                          credentials: AWSCredentials(accessKeyID: settings.accessKeyID, secretAccessKey: secret))
     let config = app?.config ?? Config()
     return LibraryBackup(store: store, prefix: settings.normalizedPrefix, indexDir: config.cacheDir.appendingPathComponent("backup"),
-                         cancel: cancel)
+                         cancel: cancel, onProgress: { p in
+      Task { @MainActor in if self.running != nil { self.progress = p } }
+    })
   }
 
   /// Checks the settings against the bucket; returns what it holds.
   func test(_ settings: BackupSettings, secret: String?) async throws -> String {
     let backup = try engine(settings, secret: secret?.isEmpty == false ? secret : nil)
-    let manifest = try await Task.detached { try backup.manifest() }.value
+    let manifest = try await inBackground { try backup.manifest() }
     guard let m = manifest else { return "Connected — the bucket holds no backup yet" }
     return "Connected — backup of \(m.tracks) track(s), \(Self.bytes(m.bytes)), \(m.date.formatted(date: .abbreviated, time: .shortened))"
   }
@@ -105,8 +107,7 @@ final class BackupModel {
     do { backup = try engine(settings) } catch { return finish("Backup failed: \(error.userMessage)", error: true) }
     running = .backup
     progress = LibraryBackup.Progress(phase: .checking)
-    backup.onProgress = { @Sendable p in Task { @MainActor in self.progress = p } }
-    let result = await Task.detached { Result { try backup.backUp(library, replacingOtherLibrary: replacing) } }.value
+    let result = await inBackground { Result { try backup.backUp(library, replacingOtherLibrary: replacing) } }
     running = nil
     progress = nil
     switch result {
@@ -150,7 +151,7 @@ final class BackupModel {
     cancel = CancelToken()
     running = .restore
     progress = LibraryBackup.Progress(phase: .checking)
-    let manifest = await Task.detached { Result { try backup.manifest() } }.value
+    let manifest = await inBackground { Result { try backup.manifest() } }
     running = nil
     progress = nil
     let m: LibraryBackup.Manifest
@@ -174,8 +175,7 @@ final class BackupModel {
     guard !MediaLibrary.exists(at: dir) else { return app.fail("\(dir.lastPathComponent) already holds a library: choose a new or empty folder") }
 
     running = .restore
-    backup.onProgress = { @Sendable p in Task { @MainActor in self.progress = p } }
-    let result = await Task.detached { Result { try backup.restore(into: dir) } }.value
+    let result = await inBackground { Result { try backup.restore(into: dir) } }
     running = nil
     progress = nil
     switch result {

@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 /// One file per day (`<prefix>YYYY-MM-DD<ext>`), mode 0600, pruned after 14 days.
-final class DailyFile: @unchecked Sendable {
+final class DailyFile: Sendable {
   let dir: URL
   private let prefix: String
   private let ext: String
@@ -47,11 +47,11 @@ final class DailyFile: @unchecked Sendable {
 
 /// Timestamped trace of the speaker TCP protocol (commands, replies, timings,
 /// reconnects), next to the HTTP log. Thread-safe.
-public final class SpeakerLog: @unchecked Sendable {
+public final class SpeakerLog: Sendable {
   private let file: DailyFile
-  private let echo: ((String) -> Void)?
+  private let echo: (@Sendable (String) -> Void)?
 
-  public init(dir: URL, echo: ((String) -> Void)? = nil) {
+  public init(dir: URL, echo: (@Sendable (String) -> Void)? = nil) {
     file = DailyFile(dir: dir, prefix: "speaker-", ext: ".log")
     self.echo = echo
   }
@@ -131,15 +131,15 @@ public enum Redact {
     return !s.uppercased().hasPrefix("MERLIN")
   }
 
-  public static func value(_ obj: Any) -> Any {
+  public static func value(_ obj: any Sendable) -> any Sendable {
     switch obj {
-    case let dict as [String: Any]:
-      var out: [String: Any] = [:]
+    case let dict as JSONObject:
+      var out: JSONObject = [:]
       for (k, v) in dict {
         out[k] = (isSensitive(k) || isHomeSSID(k, v)) && !(v is NSNull) ? redacted : value(v)
       }
       return out
-    case let array as [Any]: return array.map(value)
+    case let array as [any Sendable]: return array.map(value)
     case let s as String: return scrub(s)
     default: return obj
     }
@@ -180,7 +180,7 @@ public enum Redact {
 
   /// Parses JSON / form bodies so keys can be redacted; other text is
   /// scrubbed, binary is summarised.
-  public static func body(_ raw: Data?, contentType: String?) -> Any? {
+  public static func body(_ raw: Data?, contentType: String?) -> (any Sendable)? {
     guard let raw, !raw.isEmpty else { return nil }
     let type = contentType?.lowercased() ?? ""
     let text = String(data: raw, encoding: .utf8)
@@ -190,7 +190,7 @@ public enum Redact {
       return scrub(text ?? String(decoding: raw, as: UTF8.self))
     }
     if type.contains("x-www-form-urlencoded"), let text {
-      var form: [String: Any] = [:]
+      var form: JSONObject = [:]
       for pair in text.split(separator: "&") {
         let kv = pair.split(separator: "=", maxSplits: 1).map { String($0).replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? String($0) }
         form[kv[0]] = kv.count > 1 ? kv[1] : ""
@@ -206,21 +206,21 @@ public enum Redact {
 
 /// Append-only JSON-lines log of every HTTP exchange, one file per day,
 /// readable only by the user. Thread-safe.
-public final class HttpLog: @unchecked Sendable {
+public final class HttpLog: Sendable {
   static let maxBody = 1_000_000 // bytes of (already redacted) JSON per body
   static let textLimit = 1 << 18 // 256 KiB, streamed text bodies (downloads)
 
   private let file: DailyFile
-  private let echo: ((String) -> Void)?
+  private let echo: (@Sendable (String) -> Void)?
 
-  public init(dir: URL, echo: ((String) -> Void)? = nil) {
+  public init(dir: URL, echo: (@Sendable (String) -> Void)? = nil) {
     file = DailyFile(dir: dir, prefix: "http-", ext: ".jsonl")
     self.echo = echo
   }
 
   public var url: URL { file.url }
 
-  public func record(_ entry: [String: Any]) {
+  public func record(_ entry: JSONObject) {
     do {
       file.append(try JSON.string(entry))
       echo?(Self.summary(entry))
@@ -229,15 +229,15 @@ public final class HttpLog: @unchecked Sendable {
     }
   }
 
-  static func cap(_ body: Any?) -> Any? {
+  static func cap(_ body: (any Sendable)?) -> (any Sendable)? {
     guard let body, let json = try? JSON.data(body), json.count > maxBody else { return body }
-    return ["_truncated": true, "bytes": json.count, "head": String(decoding: json.prefix(maxBody), as: UTF8.self)]
+    return ["_truncated": true, "bytes": json.count, "head": String(decoding: json.prefix(maxBody), as: UTF8.self)] as JSONObject
   }
 
   /// Downloaded files: text/JSON bodies (error pages…) are logged redacted;
   /// binary payloads (MP3/JPG) as a summary that can be checked against the
   /// speaker's SHA-256.
-  static func fileBody(_ file: URL, contentType: String?) -> Any? {
+  static func fileBody(_ file: URL, contentType: String?) -> (any Sendable)? {
     guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
     defer { try? handle.close() }
     var sha = SHA256()
@@ -252,7 +252,7 @@ public final class HttpLog: @unchecked Sendable {
     if textual(contentType, head) {
       let text = Redact.body(head, contentType: contentType)
       if total > textLimit {
-        return ["_truncated": true, "bytes": total, "head": (try? JSON.string(text ?? "")) ?? ""]
+        return ["_truncated": true, "bytes": total, "head": (try? JSON.string(text ?? "")) ?? ""] as JSONObject
       }
       return cap(text)
     }
@@ -271,9 +271,9 @@ public final class HttpLog: @unchecked Sendable {
     return !sample.contains("\0")
   }
 
-  static func summary(_ e: [String: Any]) -> String {
-    let req = e["request"] as? [String: Any] ?? [:]
-    let res = e["response"] as? [String: Any]
+  static func summary(_ e: JSONObject) -> String {
+    let req = e.obj("request") ?? [:]
+    let res = e.obj("response")
     let outcome = (e["error"] as? String) ?? "\(res?["status"] ?? "?")"
     return "\(req["method"] ?? "?") \(req["url"] ?? "?") -> \(outcome) [\(e["duration_ms"] ?? "?")ms]"
   }

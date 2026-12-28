@@ -3,14 +3,16 @@ import SQLite3
 
 /// A small, thread-safe wrapper over the system SQLite: statements are
 /// prepared, bound, stepped and finalized in one call.
-final class SQLite: @unchecked Sendable {
+final class SQLite: Sendable {
   enum Value: Equatable {
     case null, int(Int), real(Double), text(String)
   }
 
   typealias Row = [String: Value]
 
-  private var db: OpaquePointer?
+  /// Unsafe because it's a C pointer: SQLite's own mutex (FULLMUTEX) guards
+  /// it, and `lock` keeps a statement and its result, or a transaction, together.
+  nonisolated(unsafe) private let db: OpaquePointer
   private let lock = NSRecursiveLock()
   let url: URL
 
@@ -19,11 +21,14 @@ final class SQLite: @unchecked Sendable {
   init(url: URL) throws {
     self.url = url
     let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
-    guard sqlite3_open_v2(url.path, &db, flags, nil) == SQLITE_OK else {
-      let message = db.map { String(cString: sqlite3_errmsg($0)) } ?? "unknown error"
-      sqlite3_close(db)
+    var opened: OpaquePointer?
+    let status = sqlite3_open_v2(url.path, &opened, flags, nil)
+    guard status == SQLITE_OK, let opened else {
+      let message = opened.map { String(cString: sqlite3_errmsg($0)) } ?? "unknown error"
+      sqlite3_close(opened)
       throw MerlinError("can't open \(url.lastPathComponent): \(message)")
     }
+    db = opened
     sqlite3_busy_timeout(db, Self.busyTimeoutMS)
     try exec("PRAGMA foreign_keys = ON")
   }

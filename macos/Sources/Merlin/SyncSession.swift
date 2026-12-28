@@ -1,6 +1,7 @@
 import Foundation
 import MerlinCore
 import Observation
+import os
 
 /// One synchronisation, running on a background thread.
 ///
@@ -31,7 +32,8 @@ final class SyncSession {
   @ObservationIgnored private let finished = DispatchSemaphore(value: 0)
   @ObservationIgnored private var refreshPending = false
   @ObservationIgnored private weak var app: AppModel?
-  @ObservationIgnored private var sync: Sync!
+  /// Makes the sync, on the thread that runs it.
+  @ObservationIgnored private var makeSync: (@Sendable () -> Sync)!
   @ObservationIgnored private let isolation: Isolation?
   @ObservationIgnored private let latest = Latest<SyncProgress>()
 
@@ -47,22 +49,28 @@ final class SyncSession {
     let cancel = cancel
     let speakerLog = app.speakerLog
     let latest = latest
-    let settingID = app.settingID
-    let wifi = SessionWifi(network: app.network, log: log, cancel: cancel)
+    let settingID = app.settingID, backend = app.backend, network = app.network, cacheDir = app.config.cacheDir
     // Called from the sync thread, hence @Sendable: not tied to the main actor.
-    isolation?.out = { @Sendable in log.line($0) }
-    sync = Sync(
-      backend: app.backend, cacheDir: app.config.cacheDir, wifi: wifi,
-      speaker: SpeakerOptions(logger: { @Sendable in speakerLog($0) }, cancel: cancel),
+    isolation?.out = { log.line($0) }
+    let onWifi: @Sendable (Waiting?, String?) -> Void = { [weak self] waiting, home in
+      DispatchQueue.main.async {
+        self?.waiting = waiting
+        self?.homeSSID = home
+      }
+    }
+    let content = app.library.flatMap { lib in
+      settingID.map {
+        SpeakerPlaylist(library: lib, settingID: $0, coverDir: cacheDir.appendingPathComponent("speaker_covers"),
+                        convertedDir: cacheDir.appendingPathComponent("converted"), cancel: cancel)
+      }
+    }
+    makeSync = { [weak self] in Sync(
+      backend: backend, cacheDir: cacheDir, wifi: SessionWifi(network: network, log: log, cancel: cancel, onChange: onWifi),
+      speaker: SpeakerOptions(logger: { speakerLog($0) }, cancel: cancel),
       out: log, isolation: isolation,
-      content: app.library.flatMap { lib in
-        app.settingID.map {
-          SpeakerPlaylist(library: lib, settingID: $0, coverDir: app.config.cacheDir.appendingPathComponent("speaker_covers"),
-                          convertedDir: app.config.cacheDir.appendingPathComponent("converted"), cancel: cancel)
-        }
-      },
+      content: content,
       checkAll: checkAll,
-      onTransferEnd: { @Sendable [weak self] report in
+      onTransferEnd: { report in
         if let settingID, case let card = report.int("sd_size"), card > 0 {
           DispatchQueue.main.async { self?.app?.rememberSpeakerCard(settingID, size: Int64(card)) }
         }
@@ -70,31 +78,25 @@ final class SyncSession {
           : (report.str("status_code") ?? "").hasPrefix("800") ? .aborted : .failed
         DispatchQueue.main.async { self?.finishSpeakerPart(outcome) }
       },
-      onProgress: { @Sendable [weak self] p in
+      onProgress: { p in
         latest.set(p)
         DispatchQueue.main.async { self?.scheduleRefresh() }
       }
-    )
-    wifi.onChange = { @Sendable [weak self] waiting, home in
-      DispatchQueue.main.async {
-        self?.waiting = waiting
-        self?.homeSSID = home
-      }
-    }
+    ) }
     log.onChange = { @Sendable [weak self] in
       DispatchQueue.main.async { self?.scheduleRefresh() }
     }
   }
 
   func start() {
-    let sync: Sync = sync
+    let makeSync: @Sendable () -> Sync = makeSync
     let finished = finished
     let log = log
     let thread = Thread { [weak self] in
       var outcome: State = .done
       var message: String?
       do {
-        try sync.run()
+        try makeSync().run()
       } catch is CancellationError {
         outcome = .aborted
       } catch {
@@ -153,21 +155,22 @@ final class SyncSession {
 }
 
 /// A background thread's latest progress, picked up by the main thread.
-final class Latest<Value: Sendable>: @unchecked Sendable {
-  private let lock = NSLock()
-  private var value: Value?
-  func set(_ v: Value) { lock.withLock { value = v } }
-  func get() -> Value? { lock.withLock { value } }
+final class Latest<Value: Sendable>: Sendable {
+  private let value = OSAllocatedUnfairLock<Value?>(initialState: nil)
+  func set(_ v: Value) { value.withLock { $0 = v } }
+  func get() -> Value? { value.withLock { $0 } }
 }
 
 /// Wi-Fi switching for the app: the core's automatic switching, plus what
-/// the sync screen needs for its "switch the speaker on" prompt.
-final class SessionWifi: SyncWifi, @unchecked Sendable {
+/// the sync screen needs for its "switch the speaker on" prompt. Belongs to
+/// the sync's thread.
+final class SessionWifi: SyncWifi {
   private var wifi: Wifi!
   private var waiting: SyncSession.Waiting?
-  var onChange: ((SyncSession.Waiting?, String?) -> Void)?
+  private let onChange: (SyncSession.Waiting?, String?) -> Void
 
-  init(network: NetworkControl, log: SyncLog, cancel: CancelToken) {
+  init(network: NetworkControl, log: SyncLog, cancel: CancelToken, onChange: @escaping (SyncSession.Waiting?, String?) -> Void) {
+    self.onChange = onChange
     wifi = Wifi(network: network, out: { log.line($0) }, onStatus: { [weak self] msg in
       guard let self, var w = self.waiting else { return }
       w.status = msg
@@ -176,7 +179,7 @@ final class SessionWifi: SyncWifi, @unchecked Sendable {
     }, cancel: cancel)
   }
 
-  private func publish() { onChange?(waiting, wifi.homeSSID) }
+  private func publish() { onChange(waiting, wifi.homeSSID) }
 
   func rememberHome() {
     wifi.rememberHome()

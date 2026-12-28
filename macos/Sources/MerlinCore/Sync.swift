@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Re-implementation of the app's content synchronisation:
 ///
@@ -11,8 +12,8 @@ import Foundation
 ///   6. set clock, enabling hours, home Wi-Fi config; end synchronisation
 ///   7. back on the home network:  PUT /synchros/<id> with the report
 ///
-/// Blocking: run it on a background thread. Cancel through `speaker.cancel`.
-public final class Sync: @unchecked Sendable {
+/// Blocking: make it and run it on one background thread. Cancel through `speaker.cancel`.
+public final class Sync {
   /// Safety net for genuine Wi-Fi hiccups. The long outages seen earlier were
   /// the speaker rebooting under the Mac's other traffic, which the traffic
   /// filter now prevents, so retries are quick.
@@ -48,8 +49,7 @@ public final class Sync: @unchecked Sendable {
   private let isolation: TrafficFilter?
   private let content: SpeakerPlanContent?
   private let onTransferEnd: ((Report) -> Void)?
-  private let onProgress: ((SyncProgress) -> Void)?
-  private var progress = SyncProgress()
+  private let progress: ProgressTracker<SyncStep>
   private let timing: Timing
   private let checkAll: Bool
   private var cancel: CancelToken? { speakerOptions.cancel }
@@ -73,7 +73,7 @@ public final class Sync: @unchecked Sendable {
   /// per chunk sent).
   public init(backend: SyncBackend, cacheDir: URL, wifi: SyncWifi, speaker: SpeakerOptions, out: SyncOutput,
               isolation: TrafficFilter? = nil, content: SpeakerPlanContent? = nil, checkAll: Bool = false,
-              onTransferEnd: ((Report) -> Void)? = nil, onProgress: ((SyncProgress) -> Void)? = nil,
+              onTransferEnd: ((Report) -> Void)? = nil, onProgress: (@Sendable (SyncProgress) -> Void)? = nil,
               timing: Timing = Timing()) {
     self.backend = backend
     self.cacheDir = cacheDir
@@ -84,7 +84,7 @@ public final class Sync: @unchecked Sendable {
     self.content = content
     self.checkAll = checkAll
     self.onTransferEnd = onTransferEnd
-    self.onProgress = onProgress
+    progress = ProgressTracker(onProgress: onProgress)
     self.timing = timing
   }
 
@@ -100,10 +100,7 @@ public final class Sync: @unchecked Sendable {
     }
   }
 
-  private func update(_ change: (inout SyncProgress) -> Void) {
-    change(&progress)
-    onProgress?(progress)
-  }
+  private func update(_ change: (inout SyncProgress) -> Void) { progress.update(change) }
 
   private func synchronise(type: String) throws -> JSONObject {
     resendPendingReport()
@@ -242,14 +239,7 @@ public final class Sync: @unchecked Sendable {
     guard let content else { return nil }
     let started = monotonic()
     do {
-      return try content.apply(to: &plan, say: { say($0) }, onConverted: { [self] done, total, title in
-        update {
-          $0[.prepare].filesDone = done
-          $0[.prepare].filesTotal = total
-          $0[.prepare].current = title.isEmpty ? nil : title
-          $0[.prepare].secondsLeft = done > 0 ? (monotonic() - started) / Double(done) * Double(total - done) : nil
-        }
-      })
+      return try content.apply(to: &plan, say: { say($0) }, onConverted: progress.converting(in: .prepare, since: started))
     } catch let e as CancellationError {
       throw e
     } catch {
@@ -391,7 +381,7 @@ public final class Sync: @unchecked Sendable {
     while true {
       do {
         if linkDown { try reconnectSpeaker() }
-        if progress.notice != nil { update { $0.notice = nil } }
+        if progress.current.notice != nil { update { $0.notice = nil } }
         return try body(speaker!)
       } catch let e as SpeakerError where e.isLink {
         attempt += 1
@@ -734,31 +724,39 @@ public final class Sync: @unchecked Sendable {
 }
 
 /// Where a sync's progress goes. "\r" rewrites the current line (progress).
-public protocol SyncOutput: AnyObject {
+public protocol SyncOutput: AnyObject, Sendable {
   func print(_ text: String)
 }
 
 /// A thread-safe text log understanding "\r"; the UI reads `lines`.
-public final class SyncLog: SyncOutput, @unchecked Sendable {
-  private let lock = NSLock()
-  private var _lines: [String] = [""]
-  public var onChange: (() -> Void)?
+public final class SyncLog: SyncOutput, Sendable {
+  private struct State {
+    var lines = [""]
+    var onChange: (@Sendable () -> Void)?
+  }
+  private let state = OSAllocatedUnfairLock(initialState: State())
+
+  /// Called after each change, on the thread that made it.
+  public var onChange: (@Sendable () -> Void)? {
+    get { state.withLock { $0.onChange } }
+    set { state.withLock { $0.onChange = newValue } }
+  }
 
   public init() {}
 
   public func print(_ text: String) {
-    lock.withLock {
-      var current = _lines.removeLast()
+    state.withLock { state in
+      var current = state.lines.removeLast()
       for ch in text {
         switch ch {
         case "\r": current = ""
         case "\n", "\r\n":
-          _lines.append(current)
+          state.lines.append(current)
           current = ""
         default: current.append(ch)
         }
       }
-      _lines.append(current)
+      state.lines.append(current)
     }
     onChange?()
   }
@@ -766,7 +764,7 @@ public final class SyncLog: SyncOutput, @unchecked Sendable {
   public func line(_ text: String) { print(text + "\n") }
 
   public var lines: [String] {
-    lock.withLock { _lines.last?.isEmpty == true ? Array(_lines.dropLast()) : _lines }
+    state.withLock { $0.lines.last?.isEmpty == true ? Array($0.lines.dropLast()) : $0.lines }
   }
 
   public var text: String { lines.joined(separator: "\n") }

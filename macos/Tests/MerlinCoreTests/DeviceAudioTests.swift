@@ -71,7 +71,7 @@ import Testing
     let lib = try MediaLibrary(root: dir.appendingPathComponent("lib"))
     let media = TaggedMedia(bitRate: 320_000)
     let (loud, _) = try lib.importFile(try source("loud.mp3"), into: .byAlbum(section: "Musique"), media: media)
-    var plan: JSONObject = ["playlistText": #"[{"uuid":"s","title":"Musique","child":[]}]"#, "fileList": []]
+    var plan: JSONObject = ["playlistText": #"[{"uuid":"s","title":"Musique","child":[]}]"#, "fileList": [JSONObject]()]
     var said: [String] = []
     try SpeakerPlaylist(library: lib, settingID: "s1", coverDir: dir.appendingPathComponent("covers"),
                         convertedDir: dir.appendingPathComponent("converted"), media: media).build(&plan) { said.append($0) }
