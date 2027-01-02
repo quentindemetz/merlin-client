@@ -553,7 +553,7 @@ final class StubCatalog: CatalogSource {
   }
 
   /// The speaker shows no names: a folder's picture carries its name and
-  /// artist at the bottom, its tracks' pictures don't.
+  /// artist at the bottom; its tracks' pictures and Merlin's collections don't.
   @Test func folderCoversAreCaptioned() throws {
     let lib = try MediaLibrary(root: dir.appendingPathComponent("lib"))
     let art = dir.appendingPathComponent("art.png")
@@ -562,12 +562,16 @@ final class StubCatalog: CatalogSource {
     let src = dir.appendingPathComponent("a.mp3")
     try silentMP3(frames: 5).write(to: src)
     let (track, _) = try lib.importFile(src, into: .folder(folder.id), media: TaggedMedia())
+    let collection = try lib.addFolder("Collection", section: "Histoires", source: .merlin, sourceID: "c1", cover: art)
+    try lib.importFile(src, into: .folder(collection.id), media: TaggedMedia())
     var plan: JSONObject = ["playlistText": Self.serverTree, "fileList": [JSONObject]()]
     let covers = dir.appendingPathComponent("c"), plain = dir.appendingPathComponent("plain.jpg")
     try SpeakerPlaylist(library: lib, settingID: "s1", coverDir: covers, media: TaggedMedia()).build(&plan)
     let stored = lib.url(try #require(folder.cover))
     try CoverImage.square(stored, to: plain)
     #expect(try Data(contentsOf: covers.appendingPathComponent("\(track.id).jpg")) == Data(contentsOf: plain), "track: untouched")
+    #expect(
+      try Data(contentsOf: covers.appendingPathComponent("\(collection.id).jpg")) == Data(contentsOf: plain), "Merlin's: untouched")
 
     let before = try #require(CoverImage.fingerprint(plain, side: 128))
     let after = try #require(CoverImage.fingerprint(covers.appendingPathComponent("\(folder.id).jpg"), side: 128))

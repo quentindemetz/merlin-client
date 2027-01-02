@@ -208,8 +208,11 @@ public struct SpeakerPlaylist: SpeakerPlanContent, Sendable {
 
       let folderCover = coverDir.appendingPathComponent("\(folder.id).jpg")
       if let c = folder.cover, (try? CoverImage.square(library.url(c), to: folderCover)) != nil {
-        // The speaker shows no names: they go on the picture.
-        try CoverCaption.add(title: folder.title, artist: Self.albumArtist(folder, tracks), to: folderCover)
+        // The speaker shows no names: they go on the picture. Merlin's own
+        // covers are made for it, usually with the title in the artwork.
+        if folder.source != .merlin {
+          try CoverCaption.add(title: folder.title, artist: Self.albumArtist(folder, tracks), to: folderCover)
+        }
       } else {
         try media.folderCover(title, folderCover) // the speaker shows no names: the cover carries it
       }

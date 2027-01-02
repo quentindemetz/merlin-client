@@ -94,7 +94,8 @@ to another disk or opened from another Mac as is.
   this gets a one-time pass when it's opened. The speaker
   gets 128×128 crops made at each sync. Since it doesn't display folder names,
   a folder's crop has its name, and the artist most of its tracks share, in a
-  band at the bottom; a folder without a cover gets one with just its name.
+  band at the bottom (except collections from Merlin's catalog, whose covers are
+  sent as they are); a folder without a cover gets one with just its name.
 
 ### Sending to a speaker
 
