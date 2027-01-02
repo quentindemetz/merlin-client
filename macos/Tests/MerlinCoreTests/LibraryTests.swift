@@ -552,6 +552,60 @@ final class StubCatalog: CatalogSource {
     #expect(try Data(contentsOf: cover(first)) == Data(contentsOf: plain), "different art: untouched")
   }
 
+  /// The speaker shows no names: a folder's picture carries its name and
+  /// artist at the bottom, its tracks' pictures don't.
+  @Test func folderCoversAreCaptioned() throws {
+    let lib = try MediaLibrary(root: dir.appendingPathComponent("lib"))
+    let art = dir.appendingPathComponent("art.png")
+    try solidImage(art, width: 300, height: 300, rgb: (0, 0, 1), png: true)
+    let folder = try lib.addFolder("Album", section: "Musique", cover: art)
+    let src = dir.appendingPathComponent("a.mp3")
+    try silentMP3(frames: 5).write(to: src)
+    let (track, _) = try lib.importFile(src, into: .folder(folder.id), media: TaggedMedia())
+    var plan: JSONObject = ["playlistText": Self.serverTree, "fileList": [JSONObject]()]
+    let covers = dir.appendingPathComponent("c"), plain = dir.appendingPathComponent("plain.jpg")
+    try SpeakerPlaylist(library: lib, settingID: "s1", coverDir: covers, media: TaggedMedia()).build(&plan)
+    let stored = lib.url(try #require(folder.cover))
+    try CoverImage.square(stored, to: plain)
+    #expect(try Data(contentsOf: covers.appendingPathComponent("\(track.id).jpg")) == Data(contentsOf: plain), "track: untouched")
+
+    let before = try #require(CoverImage.fingerprint(plain, side: 128))
+    let after = try #require(CoverImage.fingerprint(covers.appendingPathComponent("\(folder.id).jpg"), side: 128))
+    let half = before.count / 2 // rows from the top
+    #expect(zip(before, after).prefix(half).allSatisfy { abs(Int($0) - Int($1)) <= 8 }, "the top of the art stays")
+    #expect(after.suffix(128 * 3).enumerated().filter { $0.offset % 3 == 2 }.allSatisfy { $0.element < 120 }, "dark band")
+
+    // The artist, and names of any length, are drawn without failing.
+    func captioned(_ title: String, _ artist: String?) throws -> Data {
+      let url = dir.appendingPathComponent("caption.jpg")
+      try CoverImage.square(stored, to: url)
+      try CoverCaption.add(title: title, artist: artist, to: url)
+      return try Data(contentsOf: url)
+    }
+    #expect(try captioned("Album", nil) != captioned("Album", "Artist"))
+    let long = String(repeating: "Une longue histoire ", count: 20)
+    #expect(try captioned(long + "(vol. 1)", long) != captioned(long + "(vol. 2)", long), "volumes stay apart")
+    _ = try captioned(String(repeating: "x", count: 200), "")
+  }
+
+  @Test func theAlbumArtistIsTheOneMostTracksShare() {
+    func artist(_ artists: [String?], title: String = "Album") -> String? {
+      let folder = MediaLibrary.Folder(
+        id: "f", title: title, section: "Musique", cover: nil, source: .file, sourceID: nil, position: 0, addedAt: 0)
+      return SpeakerPlaylist.albumArtist(
+        folder,
+        artists.map {
+          MediaLibrary.Track(
+            id: UUID().uuidString, folderID: "f", title: "t", artist: $0, episode: nil, position: 0, duration: nil,
+            audio: "a.mp3", size: 1, cover: nil, source: .file, sourceID: nil, sourceName: nil, addedAt: 0, speakerReady: true)
+        })
+    }
+    #expect(artist(["Angèle", "angele", "Damso, Angèle"]) == "Angèle")
+    #expect(artist(["A", "B", "C"]) == nil, "compilation")
+    #expect(artist(["A", nil, nil]) == nil && artist([]) == nil)
+    #expect(artist(["Comptines"], title: "comptines") == nil, "same as the name")
+  }
+
   @Test func trackNumbersFallBackToTheFolderOrder() {
     func track(_ episode: Int?) -> MediaLibrary.Track {
       MediaLibrary.Track(

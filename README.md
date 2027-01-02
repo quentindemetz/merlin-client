@@ -92,8 +92,9 @@ to another disk or opened from another Mac as is.
   The tag's other frames are kept. Changing a folder's cover or moving tracks
   rewrites the embedded covers in the background, and a library made before
   this gets a one-time pass when it's opened. The speaker
-  gets 128×128 crops made at each sync. A folder without a cover gets one with
-  its name on it on the speaker, since the speaker doesn't display folder names.
+  gets 128×128 crops made at each sync. Since it doesn't display folder names,
+  a folder's crop has its name, and the artist most of its tracks share, in a
+  band at the bottom; a folder without a cover gets one with just its name.
 
 ### Sending to a speaker
 

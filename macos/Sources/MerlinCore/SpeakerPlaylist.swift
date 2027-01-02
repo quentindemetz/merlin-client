@@ -208,6 +208,8 @@ public struct SpeakerPlaylist: SpeakerPlanContent, Sendable {
 
       let folderCover = coverDir.appendingPathComponent("\(folder.id).jpg")
       if let c = folder.cover, (try? CoverImage.square(library.url(c), to: folderCover)) != nil {
+        // The speaker shows no names: they go on the picture.
+        try CoverCaption.add(title: folder.title, artist: Self.albumArtist(folder, tracks), to: folderCover)
       } else {
         try media.folderCover(title, folderCover) // the speaker shows no names: the cover carries it
       }
@@ -263,6 +265,16 @@ public struct SpeakerPlaylist: SpeakerPlanContent, Sendable {
     var f: JSONObject = ["type": type, "filename": url.lastPathComponent, "title": title, "path": url.path]
     f["artist"] = artist
     return f
+  }
+
+  /// The artist most of the folder's tracks share (guests on a few don't
+  /// matter); nil for compilations, or when it's the folder's name.
+  static func albumArtist(_ folder: MediaLibrary.Folder, _ tracks: [MediaLibrary.Track]) -> String? {
+    let groups = Dictionary(grouping: tracks.compactMap(\.artist), by: normalized)
+    guard let (key, names) = groups.max(by: { $0.value.count < $1.value.count }),
+      names.count * 2 > tracks.count, !key.isEmpty, key != normalized(folder.title)
+    else { return nil }
+    return names[0]
   }
 
   /// The tags' track numbers when every track has its own, else 1, 2, 3...
